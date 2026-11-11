@@ -10,15 +10,15 @@
  *                  lobby.
  *   2. JOINING   - Single-line input + JOIN + error slot + BACK.
  *
- * BOTH flows are automatic - there is no second "confirm" step:
+ * BOTH flows are single-step:
  *   - CREATE LOBBY -> the server mints the lobby, the dialog copies the
  *                     6-char code to the clipboard, closes itself and
  *                     the caller joins the brand-new lobby straight
  *                     away. The creator never has to "enter" their own
  *                     lobby.
- *   - JOIN LOBBY   -> the moment the 6-character code is complete the
- *                     lookup + join fire on their own. The JOIN button
- *                     stays on screen as a manual retry.
+ *   - JOIN LOBBY   -> the player pastes the code and presses JOIN.
+ *                     Pasting alone does NOT join - the code is only
+ *                     looked up once the player commits to it.
  *
  * Out-of-band dismissal:
  *   - Click anywhere outside the panel -> hide().
@@ -277,18 +277,13 @@ export function createMultiplayerDialog(
     .setInteractive({ useHandCursor: true });
 
   const hintText = scene.add
-    .text(
-      W / 2,
-      panelY + PANEL_H - 18,
-      "[ESC] or click outside to close",
-      {
-        color: "#888888",
-        fontSize: "10px",
-        fontFamily: "monospace",
-        stroke: "#000000",
-        strokeThickness: 2,
-      },
-    )
+    .text(W / 2, panelY + PANEL_H - 18, "[ESC] or click outside to close", {
+      color: "#888888",
+      fontSize: "10px",
+      fontFamily: "monospace",
+      stroke: "#000000",
+      strokeThickness: 2,
+    })
     .setOrigin(0.5)
     .setScrollFactor(0);
 
@@ -314,46 +309,27 @@ export function createMultiplayerDialog(
 
   let activeView: LobbyDialogView = "main";
   let activeCallbacks: MultiplayerDialogCallbacks | null = null;
-  /**
-   * The code we already auto-submitted for. Guards against firing the
-   * join twice for the same value (the DOM input fires an `input`
-   * event per character, and a paste fires it once with everything).
-   * Cleared on failure so the same code can be retried.
-   */
-  let autoJoinCode = "";
 
   const syncFromDom = () => {
     const v = domInput.value.toUpperCase().replace(/[^0-9A-Z]/g, "");
     if (v !== domInput.value) domInput.value = v;
     inputDisplay.setText(v);
-    // AUTO-JOIN: a complete 6-character code is all the player has to
-    // type - the lookup + join fire the moment the last character
-    // lands. No extra button press, no second step.
-    if (/^[0-9A-Z]{6}$/.test(v) && v !== autoJoinCode) {
-      autoJoinCode = v;
-      submitJoin(v, true);
-    }
   };
   domInput.addEventListener("input", syncFromDom);
   domInput.addEventListener("focus", () => drawInputBox(true));
   domInput.addEventListener("blur", () => drawInputBox(false));
 
   /**
-   * Run the lobby lookup + join for a code. `automatic` marks the
-   * auto-submitted path (different status wording only).
+   * Run the lobby lookup + join for a code. Only ever called from an
+   * explicit JOIN press - pasting the code does NOT join on its own.
    */
-  function submitJoin(code: string, automatic: boolean): void {
+  function submitJoin(code: string): void {
     if (!activeCallbacks) return;
-    joinErrorText.setText(
-      automatic ? "Joining lobby..." : "Looking up lobby...",
-    );
+    joinErrorText.setText("Looking up lobby...");
     joinErrorText.setColor("#cccccc");
     activeCallbacks.onJoin(code, (msg) => {
       joinErrorText.setText(msg);
       joinErrorText.setColor("#ff5555");
-      // Let the same code be tried again (the next input event fires
-      // the auto-join once more).
-      autoJoinCode = "";
     });
   }
 
@@ -397,8 +373,6 @@ export function createMultiplayerDialog(
     joinConfirmBtn.setVisible(true);
     joinBackBtn.setVisible(true);
     domInput.value = "";
-    // A fresh attempt - the next complete code auto-joins again.
-    autoJoinCode = "";
     scene.time.delayedCall(10, () => {
       try {
         domInput.focus({ preventScroll: true } as any);
@@ -487,7 +461,7 @@ export function createMultiplayerDialog(
       joinErrorText.setColor("#ff5555");
       return;
     }
-    submitJoin(code, false);
+    submitJoin(code);
   });
 
   domInput.addEventListener("keydown", (ev) => {
@@ -504,7 +478,6 @@ export function createMultiplayerDialog(
   function show(callbacks: MultiplayerDialogCallbacks) {
     activeCallbacks = callbacks;
     activeView = "main";
-    autoJoinCode = "";
     setMainViewForLobby(callbacks.inCodeLobby, callbacks.currentCode);
     hintText.setText("[ESC] or click outside to close");
     hintText.setColor("#888888");

@@ -1688,25 +1688,36 @@ export class GameRoom extends Room {
       readAppliedStats(this.state.activeMapStats.values()),
     );
     // ---- Assign a sticky display name ----
-    // Re-use the cached name if the same client reconnects (same
-    // browser, same localStorage id) AND it's not currently claimed
-    // by someone else in this room. Otherwise pick a unique one
-    // from the pool and update the cache so subsequent joins stick.
+    // Three sources, in priority order:
+    //   1. The cached name for this browser (same client reconnects,
+    //      or the player already joined this room earlier).
+    //   2. The name the CLIENT picked for itself - in the idle lobby
+    //      the player has no room yet, so it draws a random handle and
+    //      shows it; sending it along means the name the player sees
+    //      before joining is the name they keep.
+    //   3. A fresh unique draw from the pool.
+    // Whatever we end up with becomes the cached name, so the handle
+    // sticks for this browser in this room.
     const clientId =
       (options && typeof options[CLIENT_PLAYER_ID_KEY] === "string"
         ? (options[CLIENT_PLAYER_ID_KEY] as string)
         : client.sessionId) || client.sessionId;
+    const requested = sanitizeDisplayName(options?.displayName);
     const cached = this.nameByClientId.get(clientId);
     let name: string;
     if (cached && !this.namesInUse.has(cached)) {
       // Cached but free (e.g. previous connection dropped) - reuse.
       name = cached;
+    } else if (requested && !this.namesInUse.has(requested)) {
+      // The client's own handle - free in this room, so honour it.
+      name = requested;
     } else {
-      // No cache, or another live connection already owns it -> draw
-      // fresh and rebind this client to the new name (sticky from now on).
+      // No cache, the requested name is taken, or another live
+      // connection already owns it -> draw fresh and rebind this
+      // client to the new name (sticky from now on).
       name = pickUniqueName(this.namesInUse, clientId);
-      this.nameByClientId.set(clientId, name);
     }
+    this.nameByClientId.set(clientId, name);
     this.namesInUse.add(name);
     player.displayName = name;
     console.log(
@@ -2072,4 +2083,21 @@ export class GameRoom extends Room {
       console.log("[ROOM] Code-lobby " + this.lobbyCode + " disposed");
     }
   }
+}
+
+/**
+ * Clean up a display name that a client sent along with its join
+ * options. In the idle lobby the client draws its own handle (there is
+ * no room yet, so no server-assigned name to read) and sends it when
+ * it finally joins - we only accept a short, printable name.
+ *
+ * Returns "" for anything unusable, which makes the caller fall back
+ * to a name from the pool.
+ */
+function sanitizeDisplayName(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return raw
+    .replace(/[^\w \-.]/g, "")
+    .trim()
+    .slice(0, 24);
 }

@@ -44,7 +44,7 @@ import {
 import { resolveTileCollision } from "../maps/layeredMapData";
 import { createCharacterAnimations } from "../vfx/animations";
 import { bindKeyboard } from "../systems/input";
-import { defaultJoinOptions } from "../clientIdentity";
+import { defaultJoinOptions, getOrCreateDisplayName } from "../clientIdentity";
 import {
   attachPlayerHud,
   updatePlayerHud,
@@ -62,7 +62,7 @@ const MSG_PLAY = 22;
 const PLAYER_COLLISION_RADIUS = 10;
 
 /** Key of the local player's HUD entry while no room is joined yet. */
-const GHOST_HUD_KEY = "__ghost__";
+const IDLE_HUD_KEY = "__idle__";
 
 export class LobbyScene extends Phaser.Scene {
   client!: Client;
@@ -766,12 +766,13 @@ export class LobbyScene extends Phaser.Scene {
       LOBBY_MAP_DATA.widthPx,
       LOBBY_MAP_DATA.heightPx,
     );
-    // Floating name + "[GHOST]" suffix so the player understands the
-    // sprite isn't yet connected to a real session.
-    this.playerHuds[GHOST_HUD_KEY] = attachPlayerHud(
+    // Floating name. In the idle lobby the player has no room yet, so
+    // there is no server-assigned name to read - we show the random
+    // handle the client picked (the same one it sends when it joins).
+    this.playerHuds[IDLE_HUD_KEY] = attachPlayerHud(
       this,
       sprite,
-      "GHOST (no lobby yet)",
+      getOrCreateDisplayName(),
       { showHpBar: false },
     );
     this.statusText.setText(
@@ -1350,8 +1351,8 @@ export class LobbyScene extends Phaser.Scene {
     }
     // Local HUD tracks the local sprite (we move it directly above).
     // Before joining a room the local sprite has no session id, so its
-    // HUD lives under the "__ghost__" key instead.
-    const localHudKey = this.room ? this.room.sessionId : GHOST_HUD_KEY;
+    // HUD lives under the "__idle__" key instead.
+    const localHudKey = this.room ? this.room.sessionId : IDLE_HUD_KEY;
     if (this.currentPlayer && this.playerHuds[localHudKey]) {
       const localHud = this.playerHuds[localHudKey];
       updatePlayerHud(
