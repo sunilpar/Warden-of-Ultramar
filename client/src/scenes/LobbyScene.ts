@@ -180,7 +180,7 @@ export class LobbyScene extends Phaser.Scene {
     // ---- UI / menu ----
     this.load.image("game_menu", "assets/menu_final.png");
     this.load.image("loading_screen", "assets/loading_up.png");
-    this.load.image("hud", "assets/hud.png");
+    this.load.image("hud", "assets/HUDBL2.png");
 
     // ---- Skill card spritesheet (9 cols x 4 rows, 128x200) ----
     this.load.spritesheet(
