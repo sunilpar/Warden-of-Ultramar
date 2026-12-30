@@ -15,7 +15,7 @@ export class SceneSelector extends Phaser.Scene {
     // Loading screen shown during map transitions
     this.load.image("loading_screen", "assets/loading_up.png");
     // Bottom-left HUD (HP bar + skill card slots)
-    this.load.image("hud", "assets/hud.png");
+    this.load.image("hud", "assets/HUDBL2.png");
     // Skill card spritesheet (9 cols x 4 rows, each 128x200)
     this.load.spritesheet(
       "card_sheet",

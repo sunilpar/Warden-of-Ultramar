@@ -111,7 +111,7 @@ export function createStatsHud(
   const HITBOX_CARD_COLOR = 0xff00ff;
   const HITBOX_STROKE = 2;
 
-  const HUD_IMG_W = 1366;
+  const HUD_IMG_W = 1364;
   const HUD_IMG_H = 479;
   const hudW = HUD_IMG_W * HUD_SCALE;
   const hudH = HUD_IMG_H * HUD_SCALE;
