@@ -1,13 +1,13 @@
 /**
- * Layered Map 2 Data (32px — from Tiled editor export)
+ * Layered Map 2 Data (legacy layout rendered at 64 px)
  * =====================================================
  * Parses map2_32bit.json (the map) + 32symtric.json (the tileset
  * properties) to build all runtime data: layers for rendering, a
  * collision grid for O(1) collision, spawn/exit points, and enemy
  * spawn zones.
  *
- * Same format as map1 (see layeredMapData.ts):
- *   - tileSize 32; cols/rows 80x40; tileset 32symtric.tsx (firstgid 1).
+ * Same grid and tile IDs as the old map2 export, scaled from 32 to 64 px:
+ *   - cols/rows stay 80x40; all world-space coordinates are doubled.
  *   - Collision tiles live in a layer named "collision".
  *   - Spawn/exit markers live in "baselayer" tiles (2x2 blocks).
  *   - Enemy spawn zones live in the "enemy spawn" object layer.
@@ -27,7 +27,8 @@ import type {
 // PARSING
 // ============================================================
 
-const TILE_SIZE: number = mapJson.tilewidth; // 32
+const TILE_SCALE = 2;
+const TILE_SIZE: number = mapJson.tilewidth * TILE_SCALE; // 64
 const COLS: number = mapJson.width; // 80
 const ROWS: number = mapJson.height; // 40
 const FIRST_GID: number = mapJson.tilesets[0].firstgid; // 1
@@ -144,10 +145,10 @@ if (enemySpawnRaw?.objects) {
   enemySpawnRaw.objects.forEach((obj, i) => {
     enemySpawnZones.push({
       name: `enemy_zone_${i + 1}`,
-      x: obj.x,
-      y: obj.y,
-      width: obj.width,
-      height: obj.height,
+      x: obj.x * TILE_SCALE,
+      y: obj.y * TILE_SCALE,
+      width: obj.width * TILE_SCALE,
+      height: obj.height * TILE_SCALE,
     });
   });
 }
@@ -158,7 +159,7 @@ if (enemySpawnRaw?.objects) {
 
 export const LAYERED_MAP_2: LayeredMapData = {
   id: "map_layered_2",
-  name: "Sector 2: Deep Hive (32px)",
+  name: "Sector 2: Deep Hive (64px)",
   tileSize: TILE_SIZE,
   cols: COLS,
   rows: ROWS,
@@ -168,7 +169,7 @@ export const LAYERED_MAP_2: LayeredMapData = {
   interactiveLayer,
   collisionGrid,
   tilesetColumns: tilesetJson.columns,
-  tilesetKey: "bigobs_tiles_32",
+  tilesetKey: "bigobs_tiles_64",
   firstgid: FIRST_GID,
   spawnPoint,
   exitPoint,

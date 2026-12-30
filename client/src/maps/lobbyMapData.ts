@@ -1,5 +1,5 @@
 /**
- * Lobby Map Data (32px — from Tiled editor export)
+ * Lobby Map Data (32px Tiled source rendered in a 64px world)
  * ================================================
  * Parses the lobby map + its tileset properties to build:
  *   - baselayer + interactiveLayer tile grids (for rendering)
@@ -23,12 +23,7 @@ interface LobbyInteractivePolygon {
   /** World-space pixel position of the polygon's anchor (Tiled origin). */
   x: number;
   y: number;
-  /**
-   * Raw polygon vertices relative to (x, y) in Tiled. Tiled exports
-   * polygons with width=0/height=0 because the shape is defined by
-   * these vertices; we keep them so we can compute the AABB ourselves
-   * when needed for input hit-testing.
-   */
+  /** Vertices relative to (x, y), scaled into the 64px lobby world. */
   vertices: { x: number; y: number }[];
   /** Bounding-box derived from the vertices (cached, world pixels). */
   bbox: { x: number; y: number; width: number; height: number };
@@ -52,6 +47,8 @@ export interface LobbyMapData {
   collisionGrid: Uint8Array;
   /** Tileset columns (for computing source-rect from tile id). */
   tilesetColumns: number;
+  /** Source frame size in the authored lobby tilesheet. */
+  tilesetTileSize: number;
   /** Phaser texture key for the lobby tilesheet spritesheet. */
   tilesetKey: string;
   /** firstgid from the map (globalId = localId + firstgid). */
@@ -66,7 +63,9 @@ export interface LobbyMapData {
   interactiveObjects: LobbyInteractivePolygon[];
 }
 
-const TILE_SIZE: number = mapJson.tilewidth; // 32
+const TILESET_TILE_SIZE: number = mapJson.tilewidth; // 32px source frames
+const TILE_SCALE = 2;
+const TILE_SIZE: number = TILESET_TILE_SIZE * TILE_SCALE; // 64px world cells
 const COLS: number = mapJson.width; // 45
 const ROWS: number = mapJson.height; // 33
 const FIRST_GID: number = mapJson.tilesets[0].firstgid; // 1
@@ -190,10 +189,18 @@ if (interactiveIsObjectLayer && interactiveLayerRaw.objects) {
             height: obj.height || 0,
           };
     interactiveObjects.push({
-      x: obj.x,
-      y: obj.y,
-      vertices,
-      bbox,
+      x: obj.x * TILE_SCALE,
+      y: obj.y * TILE_SCALE,
+      vertices: vertices.map((vertex: { x: number; y: number }) => ({
+        x: vertex.x * TILE_SCALE,
+        y: vertex.y * TILE_SCALE,
+      })),
+      bbox: {
+        x: bbox.x * TILE_SCALE,
+        y: bbox.y * TILE_SCALE,
+        width: bbox.width * TILE_SCALE,
+        height: bbox.height * TILE_SCALE,
+      },
       properties: props,
     });
   }
@@ -211,6 +218,7 @@ export const LOBBY_MAP_DATA: LobbyMapData = {
   interactiveLayer,
   collisionGrid,
   tilesetColumns: tilesetJson.columns,
+  tilesetTileSize: TILESET_TILE_SIZE,
   tilesetKey: "lobby_tiles",
   firstgid: FIRST_GID,
   spawnPoint,

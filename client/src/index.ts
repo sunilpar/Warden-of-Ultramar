@@ -20,11 +20,12 @@ import { GameScene } from "./scenes/GameScene";
 
 const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
-  // Design resolution — the game logic/HUD stays in these coordinates.
-  // FIT + CENTER_BOTH scales the canvas to fill the player's whole
-  // screen while preserving the aspect ratio.
-  width: 1080,
+  // 16:9 logical canvas. FIT scales it to each display while keeping the
+  // same playable composition. The device-pixel ratio gives high-density
+  // displays a sharper backing buffer without changing gameplay units.
+  width: 1280,
   height: 720,
+  resolution: Math.max(1, window.devicePixelRatio || 1),
   backgroundColor: "#117c13",
   parent: "phaser-example",
   scale: {

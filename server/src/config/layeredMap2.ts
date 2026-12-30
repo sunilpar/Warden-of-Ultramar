@@ -1,12 +1,12 @@
 /**
- * Layered Map 2 (Server-Side Authoritative)
+ * Layered Map 2 (Server-Side Authoritative, rendered at 64 px)
  * ==========================================
  * Parses the new 32px Tiled export (map2 32bit.json) + tileset properties
  * (32symtric..json) to build the collision grid used by the server for
  * authoritative O(1) tile collision.
  *
- * Same format as map1 (see layeredMap.ts):
- *   - tileSize 32; cols/rows 80x40; tileset 32symtric.tsx (firstgid 1).
+ * The old 32 px grid and tile IDs stay intact; its world-space dimensions
+ * and object coordinates are doubled to use the original 64 px tiles.
  *   - Collision tiles live in the "collision" layer.
  *   - Spawn/exit markers live in the "baselayer" tiles (2x2 blocks).
  *   - Enemy spawn zones live in the "enemy spawn" object layer.
@@ -21,7 +21,8 @@ import tilesetJson from "./maps/32symtric..json";
 import type { EnemySpawnZone, LayeredMapConfig } from "./layeredMap";
 
 function buildLayeredMap2(): LayeredMapConfig {
-  const tileSize: number = mapJson.tilewidth; // 32
+  const TILE_SCALE = 2;
+  const tileSize: number = mapJson.tilewidth * TILE_SCALE; // 64
   const cols: number = mapJson.width; // 80
   const rows: number = mapJson.height; // 40
   const firstGid: number = mapJson.tilesets[0].firstgid;
@@ -146,10 +147,10 @@ function buildLayeredMap2(): LayeredMapConfig {
     enemySpawnLayer.objects.forEach((obj, i) => {
       enemySpawnZones.push({
         name: `enemy_zone_${i + 1}`,
-        x: obj.x,
-        y: obj.y,
-        width: obj.width,
-        height: obj.height,
+        x: obj.x * TILE_SCALE,
+        y: obj.y * TILE_SCALE,
+        width: obj.width * TILE_SCALE,
+        height: obj.height * TILE_SCALE,
       });
     });
   }

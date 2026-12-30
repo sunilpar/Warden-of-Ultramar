@@ -151,15 +151,13 @@ export class LobbyScene extends Phaser.Scene {
     // ============================================================
     // Lobby tilesheet
     // ============================================================
-    // 1088 × 736 image: 34 cols × 23 rows of 32px tiles (782 frames).
-    // Sized to match the camera viewport (1080 × 720) almost exactly,
-    // so the whole lobby fits on screen at default zoom.
+    // The lobby uses its authored 32px frames, rendered as 64px world tiles.
     this.load.spritesheet(
       LOBBY_MAP_DATA.tilesetKey,
       "assets/maps/map1/lobby tilesheet fi.png",
       {
-        frameWidth: LOBBY_MAP_DATA.tileSize,
-        frameHeight: LOBBY_MAP_DATA.tileSize,
+        frameWidth: LOBBY_MAP_DATA.tilesetTileSize,
+        frameHeight: LOBBY_MAP_DATA.tilesetTileSize,
       },
     );
 
@@ -233,19 +231,17 @@ export class LobbyScene extends Phaser.Scene {
       { frameWidth: 128, frameHeight: 128 },
     );
 
-    // ---- bigobs tileset - the SAME image is loaded under two keys:
-    //   "bigobs_tiles"     = 64px frames  (legacy)
-    //   "bigobs_tiles_32"  = 32px frames  (used by GameScene.renderLayeredMap)
-    // Without "bigobs_tiles_32" specifically, map1 and map2 render a
-    // blank canvas (and you see the green game background through it).
-    this.load.spritesheet("bigobs_tiles", "assets/maps/map1/BIGOBS64sym.png", {
+    // ---- Legacy map2 tiles, now rendered at their original 64px frame size.
+    this.load.spritesheet("bigobs_tiles_64", "assets/maps/map1/BIGOBS64sym.png", {
       frameWidth: 64,
       frameHeight: 64,
     });
+
+    // ---- New map1 atlas: Tiled cells are 64px, atlas is 64 columns wide.
     this.load.spritesheet(
-      "bigobs_tiles_32",
-      "assets/maps/map1/BIGOBS64sym.png",
-      { frameWidth: 32, frameHeight: 32 },
+      "bl_map1_tiles_64",
+      "assets/maps/map1/map_tileset_128.png",
+      { frameWidth: 64, frameHeight: 64 },
     );
 
     // ---- Skill spritesheets ----
@@ -282,10 +278,16 @@ export class LobbyScene extends Phaser.Scene {
   }
 
   async create() {
-    // A Phaser scene instance is REUSED when the scene is started again
-    // (scene.start), so the prediction history from the previous visit
-    // must be dropped here.
+    // Phaser reuses this scene instance after a run. The previous
+    // visit's display objects have been destroyed by Phaser, so never
+    // let stale references suppress the next lobby sprite.
+    this.currentPlayer = null;
+    this.currentPlayerState = null;
+    this.playerEntities = {};
+    this.playerHuds = {};
+    this.lastLocalMapId = null;
     this.predictor.reset();
+
     createCharacterAnimations(this);
 
     // ---- Render the lobby baselayer exactly like GameScene does ----
@@ -386,6 +388,25 @@ export class LobbyScene extends Phaser.Scene {
 
     if (this.room) {
       this.bindRoomStateListeners();
+      // The room and its Player object survive the GameScene -> LobbyScene
+      // handoff. Reconcile from current state as well as listening for
+      // future onAdd events, which may have already happened before this
+      // scene registered its callbacks.
+      const localPlayer = this.room.state?.players?.get?.(
+        this.room.sessionId,
+      );
+      if (localPlayer?.currentMapId === "lobby" && !this.currentPlayer) {
+        this.createLocalPlayer(localPlayer);
+      }
+      this.room.state?.players?.forEach?.((player: any, sessionId: string) => {
+        if (
+          sessionId !== this.room.sessionId &&
+          player.currentMapId === "lobby" &&
+          !this.playerEntities[sessionId]
+        ) {
+          this.createRemotePlayer(player, sessionId);
+        }
+      });
       // The HUD only renders players currently in the lobby (GameScene
       // owns gameplay-map players).
       this.partyHud.bindRoom(this.room, {
@@ -393,6 +414,15 @@ export class LobbyScene extends Phaser.Scene {
       });
     }
     this.bindCameraToLocalPlayer();
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      // Scene objects are destroyed by Phaser. Clear references so the
+      // next create() can reconstruct sprites from the still-live room.
+      this.currentPlayer = null;
+      this.currentPlayerState = null;
+      this.playerEntities = {};
+      this.playerHuds = {};
+      this.lastLocalMapId = null;
+    });
   }
 
   // ============================================================
@@ -406,7 +436,15 @@ export class LobbyScene extends Phaser.Scene {
    */
   private renderLobbyMap(): void {
     const map = LOBBY_MAP_DATA;
-    const { tileSize, tilesetColumns, tilesetKey, firstgid, cols, rows } = map;
+    const {
+      tileSize,
+      tilesetTileSize,
+      tilesetColumns,
+      tilesetKey,
+      firstgid,
+      cols,
+      rows,
+    } = map;
     const tilesetImg = this.textures
       .get(tilesetKey)
       .getSourceImage() as HTMLImageElement;
@@ -418,6 +456,7 @@ export class LobbyScene extends Phaser.Scene {
       rows * tileSize,
     );
     const ctx = canvas.getContext();
+    ctx.imageSmoothingEnabled = false;
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const tileId = map.baselayer[r][c];
@@ -427,10 +466,10 @@ export class LobbyScene extends Phaser.Scene {
         const fr = Math.floor(frameIndex / tilesetColumns);
         ctx.drawImage(
           tilesetImg,
-          fc * tileSize,
-          fr * tileSize,
-          tileSize,
-          tileSize,
+          fc * tilesetTileSize,
+          fr * tilesetTileSize,
+          tilesetTileSize,
+          tilesetTileSize,
           c * tileSize,
           r * tileSize,
           tileSize,
@@ -486,7 +525,7 @@ export class LobbyScene extends Phaser.Scene {
     // Use the cached AABB computed in lobbyMapData.ts from the
     // polygon's vertices. Falls back to a last-resort hard-coded box
     // if the JSON has no Play polygon at all (shouldn't happen).
-    const bbox = poly?.bbox ?? { x: 610, y: 898, width: 245, height: 75 };
+    const bbox = poly?.bbox ?? { x: 1220, y: 1796, width: 490, height: 150 };
     const cx = bbox.x + bbox.width / 2;
     const cy = bbox.y + bbox.height / 2;
 
@@ -1085,13 +1124,14 @@ export class LobbyScene extends Phaser.Scene {
     // (once via triggerAll for existing items, once if the manual
     // sync in swapToRoom races with the listener), and we don't want
     // a duplicate sprite floating around with no controller.
-    if (this.currentPlayer) {
+    if (this.currentPlayer?.active) {
       const existing = this.currentPlayer;
       existing.setData("serverX", player.x);
       existing.setData("serverY", player.y);
       this.currentPlayerState = player;
       return;
     }
+    this.currentPlayer = null;
     const sprite = this.add
       .sprite(player.x, player.y, "player_sheet", 0)
       .setDepth(4);

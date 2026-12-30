@@ -1,5 +1,5 @@
 /**
- * Lobby Map (Server-Side)
+ * Lobby Map (Server-Side, 64px world cells)
  * =======================
  * Parses the lobby Tiled export ("Lobby map.json") + its tileset
  * ("lobby tilesheet.json") to build the collision grid the server uses
@@ -29,7 +29,8 @@ import tilesetJson from "./maps/lobby tilesheet.json";
 import type { LayeredMapData } from "./mapRegistry";
 
 function buildLobbyMap(): LayeredMapData {
-  const tileSize: number = mapJson.tilewidth; // 32
+  const tileScale = 2;
+  const tileSize: number = mapJson.tilewidth * tileScale; // 64px world cells
   const cols: number = mapJson.width; // 45
   const rows: number = mapJson.height; // 33
   const firstGid: number = mapJson.tilesets[0].firstgid; // 1

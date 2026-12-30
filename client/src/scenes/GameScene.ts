@@ -221,6 +221,7 @@ export class GameScene extends Phaser.Scene {
   private entityHitSeqs: Record<string, number> = {};
 
   private mapData!: LayeredMapData;
+  private layeredMapTextureKeys: string[] = [];
   private mapId = "map1";
   private transitioning = false;
   private aimAngle = 0;
@@ -549,14 +550,6 @@ export class GameScene extends Phaser.Scene {
     const serverMapId: string = (this.room as any)?.state?.mapId ?? "map1";
     const cfgLate = (GameScene.MAP_CONFIGS as any)[serverMapId];
     if (cfgLate && serverMapId !== this.mapId) {
-      this.children.list
-        .filter(
-          (obj) =>
-            (obj as any).texture &&
-            ((obj as any).texture.key === "layered_baselayer" ||
-              (obj as any).texture.key === "layered_interactive"),
-        )
-        .forEach((obj) => obj.destroy());
       if (this.debugHitboxes) {
         this.debugHitboxes.destroy();
         this.debugHitboxes = null;
@@ -2007,71 +2000,120 @@ export class GameScene extends Phaser.Scene {
 
   // ---- Layered map + debug hitbox rendering ----
   private renderLayeredMap(): void {
+    this.clearRenderedLayeredMap();
     const map = this.mapData;
     const { tileSize, tilesetColumns, tilesetKey, firstgid, cols, rows } = map;
     const tilesetImg = this.textures
       .get(tilesetKey)
       .getSourceImage() as HTMLImageElement;
-    const baseKey = "layered_baselayer";
-    if (this.textures.exists(baseKey)) this.textures.remove(baseKey);
-    const baseCanvas = this.textures.createCanvas(
-      baseKey,
-      cols * tileSize,
-      rows * tileSize,
-    );
-    const baseCtx = baseCanvas.getContext();
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const tileId = map.baselayer[r][c];
-        if (tileId === 0) continue;
-        const frameIndex = tileId - firstgid;
-        const fc = frameIndex % tilesetColumns;
-        const fr = Math.floor(frameIndex / tilesetColumns);
-        baseCtx.drawImage(
-          tilesetImg,
-          fc * tileSize,
-          fr * tileSize,
-          tileSize,
-          tileSize,
-          c * tileSize,
-          r * tileSize,
-          tileSize,
-          tileSize,
+    // Keeping each generated texture to 1024x1024 avoids a single 5120px
+    // wide GPU texture while retaining crisp, native-size tile sampling.
+    const chunkTiles = 16;
+    const gidMask = 0x0fffffff;
+    const hFlipFlag = 0x80000000;
+    const vFlipFlag = 0x40000000;
+    const dFlipFlag = 0x20000000;
+
+    const drawLayerChunk = (
+      ctx: CanvasRenderingContext2D,
+      grid: number[][],
+      startCol: number,
+      startRow: number,
+      endCol: number,
+      endRow: number,
+    ) => {
+      for (let row = startRow; row < endRow; row++) {
+        for (let col = startCol; col < endCol; col++) {
+          const rawGid = grid[row][col] >>> 0;
+          const gid = rawGid & gidMask;
+          if (gid === 0) continue;
+
+          const frameIndex = gid - firstgid;
+          if (frameIndex < 0) continue;
+          const sourceX = (frameIndex % tilesetColumns) * tileSize;
+          const sourceY = Math.floor(frameIndex / tilesetColumns) * tileSize;
+          const localX = (col - startCol) * tileSize;
+          const localY = (row - startRow) * tileSize;
+          const flipH = (rawGid & hFlipFlag) !== 0;
+          const flipV = (rawGid & vFlipFlag) !== 0;
+          const flipD = (rawGid & dFlipFlag) !== 0;
+
+          // Tiled applies diagonal (x/y swap) first, then horizontal and
+          // vertical flips. Build that transform around the tile center.
+          let a: number;
+          let b: number;
+          let c: number;
+          let d: number;
+          if (flipD) {
+            a = 0;
+            b = flipV ? -1 : 1;
+            c = flipH ? -1 : 1;
+            d = 0;
+          } else {
+            a = flipH ? -1 : 1;
+            b = 0;
+            c = 0;
+            d = flipV ? -1 : 1;
+          }
+
+          ctx.save();
+          ctx.translate(localX + tileSize / 2, localY + tileSize / 2);
+          ctx.transform(a, b, c, d, 0, 0);
+          ctx.drawImage(
+            tilesetImg,
+            sourceX,
+            sourceY,
+            tileSize,
+            tileSize,
+            -tileSize / 2,
+            -tileSize / 2,
+            tileSize,
+            tileSize,
+          );
+          ctx.restore();
+        }
+      }
+    };
+
+    let chunkIndex = 0;
+    for (let startRow = 0; startRow < rows; startRow += chunkTiles) {
+      for (let startCol = 0; startCol < cols; startCol += chunkTiles) {
+        const endCol = Math.min(cols, startCol + chunkTiles);
+        const endRow = Math.min(rows, startRow + chunkTiles);
+        const chunkWidth = (endCol - startCol) * tileSize;
+        const chunkHeight = (endRow - startRow) * tileSize;
+        const key = `layered_map_${this.mapId}_${chunkIndex++}`;
+        const canvas = this.textures.createCanvas(key, chunkWidth, chunkHeight);
+        const ctx = canvas.getContext();
+        drawLayerChunk(ctx, map.baselayer, startCol, startRow, endCol, endRow);
+        drawLayerChunk(
+          ctx,
+          map.interactiveLayer,
+          startCol,
+          startRow,
+          endCol,
+          endRow,
         );
+        canvas.refresh();
+        this.layeredMapTextureKeys.push(key);
+        this.add
+          .image(startCol * tileSize, startRow * tileSize, key)
+          .setOrigin(0, 0)
+          .setDepth(0)
+          .setName("layered_map_chunk")
+          .setData("layeredMapChunk", true);
       }
     }
-    baseCanvas.refresh();
-    this.add.image(0, 0, baseKey).setOrigin(0, 0).setDepth(0);
-    const interKey = "layered_interactive";
-    if (this.textures.exists(interKey)) this.textures.remove(interKey);
-    const interCanvas = this.textures.createCanvas(
-      interKey,
-      cols * tileSize,
-      rows * tileSize,
-    );
-    const interCtx = interCanvas.getContext();
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const tileId = map.interactiveLayer[r][c];
-        if (tileId === 0) continue;
-        const frameIndex = tileId - firstgid;
-        const fc = frameIndex % tilesetColumns;
-        const fr = Math.floor(frameIndex / tilesetColumns);
-        interCtx.drawImage(
-          tilesetImg,
-          fc * tileSize,
-          fr * tileSize,
-          tileSize,
-          tileSize,
-          c * tileSize,
-          r * tileSize,
-          tileSize,
-          tileSize,
-        );
-      }
+  }
+
+  private clearRenderedLayeredMap(): void {
+    for (const object of [...this.children.list]) {
+      if ((object as any).getData?.("layeredMapChunk")) object.destroy();
     }
-    interCanvas.refresh();
-    this.add.image(0, 0, interKey).setOrigin(0, 0).setDepth(1);
+    for (const key of this.layeredMapTextureKeys) {
+      if (this.textures.exists(key)) this.textures.remove(key);
+    }
+    this.layeredMapTextureKeys = [];
   }
 
   private renderDebugHitboxes(): void {
@@ -2219,14 +2261,6 @@ export class GameScene extends Phaser.Scene {
       this.entityHitSeqs = {};
       resetGroundCards(this, this.groundCards);
       this.dragCard = null;
-      this.children.list
-        .filter(
-          (obj) =>
-            (obj as any).texture &&
-            ((obj as any).texture.key === "layered_baselayer" ||
-              (obj as any).texture.key === "layered_interactive"),
-        )
-        .forEach((obj) => obj.destroy());
       if (this.debugHitboxes) {
         this.debugHitboxes.destroy();
         this.debugHitboxes = null;
