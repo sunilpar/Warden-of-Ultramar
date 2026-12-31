@@ -1,0 +1,9 @@
+{
+  "name": "ink-lab",
+  "private": true,
+  "type": "module",
+  "description": "Isolated Phaser 4 sandbox for the inked look. Uses the game's real map and sprites; never imported by the game.",
+  "scripts": { "start": "vite", "typecheck": "tsc --noEmit" },
+  "dependencies": { "phaser": "4.3.0" },
+  "devDependencies": { "typescript": "^5.9.3", "vite": "^6.0.0" }
+}
