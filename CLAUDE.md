@@ -10,6 +10,7 @@ Co-op top-down action RPG. Phaser + TypeScript client, Colyseus server, maps mad
 | Target art style, engine decision, graphics roadmap | [docs/GRAPHICS.md](docs/GRAPHICS.md) |
 | Tiled and Aseprite rules and commands | [docs/ART_PIPELINE.md](docs/ART_PIPELINE.md) |
 | Planned refactor: measurements, target layout, order of work | [docs/REFACTOR.md](docs/REFACTOR.md) |
+| Three.js client: style rules, renderer, assets to draw | [docs/THREE_CLIENT.md](docs/THREE_CLIENT.md) |
 | Rendering sandbox for the inked look | [labs/ink](labs/ink) |
 
 Older notes, still useful but partly out of date: [understanding.md](understanding.md) (long code walkthrough; its scene flow and message numbers are old) and [borderlandGraphics.md](borderlandGraphics.md) (art principles; its Phaser 3 pipeline advice is replaced by docs/GRAPHICS.md). If they disagree with the code or `docs/`, they are wrong.
@@ -21,11 +22,18 @@ Run `npm install` in each folder first.
 | Folder | Command | Purpose |
 |---|---|---|
 | `server/` | `npm start` | Game server on port 2567 |
-| `client/` | `npm start` | Vite dev server |
+| `client/` | `npm start` | Vite dev server for the frontend set by `FRONTEND` in the root `.env`: `phaser` (default) or `three` |
 | `client/` | `npx tsc --noEmit` | Type check. One known error: `resolution` in `src/index.ts` |
 | `server/` | `npx tsc --noEmit` | Type check, clean |
 | `server/` | `npx tsx test/slots_smoke.ts` | Card slot checks. 2 of 20 fail: they expect old flat mod values |
 | `server/` | `npx tsx test/known_issues.ts` | Shows which known gameplay bugs are still open |
+| `client-three/` | `npm run typecheck` | Type check, clean |
+| `client-three/` | `npm run figures -- player --pack` | Pack a character after editing `art-src/*.aseprite`. **Without `--pack` it redraws and overwrites hand edits** |
+| `client-three/` | `npm run maps` | Rebuild the painted maps for client and server |
+| `client-three/` | `npm run lobby`, `npm run cards`, `npm run art` | Redraw the lobby, the card sheet, the map 2 tiles. `npm run cards -- --pack` only packs `art-src/cards.aseprite`; without it hand edits are overwritten |
+| `client-three/` | `npm run bench` | Look for stutter: plays the demo by itself and prints the slowest frames |
+| `client-three/` | `npm run host` | Build and serve it for phones and other PCs |
+| root | `lan.ps1`, `lan.ps1 -Wsl` | Open port 1234 to the LAN, as administrator. See docs/THREE_CLIENT.md |
 | `labs/ink/` | `npm start` | Style sandbox on port 1240 |
 
 `npm test` in `server/` crashes because `MyRoom_test.ts` imports files that no longer exist.
@@ -35,8 +43,10 @@ Run `npm install` in each folder first.
 - `server/src/rooms/GameRoom.ts`: the only room. Messages, the 60 Hz tick, map changes, death.
 - `server/src/systems/`: one file per mechanic (enemies, projectiles, claw, slam, pulse, vortex, loot...).
 - `server/src/config/`: all balance numbers.
+- `server/src/config/loadout.ts`: starter cards. The Three client's lobby lets the player pick five.
 - `server/src/schema/`: state synced to clients. A field without `@type` never reaches the client.
 - `client/src/scenes/GameScene.ts`: gameplay scene. `LobbyScene.ts` opens the connection and hands it over.
+- `client-three/`: Three.js frontend with its own painted maps, looping cinder -> breach -> cinder. It imports maps, movement, prediction and card data from `client/src`, and skill numbers from `server/src/config`, so changes there affect both. `?demo` runs it without a server.
 - `client/src/systems/`: prediction, sprite updates, input. `client/src/vfx/`: effects. `client/src/ui/`: HUD and screens.
 
 ## Rules

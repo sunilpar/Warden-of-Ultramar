@@ -18,13 +18,20 @@
  *                 enemy / pickup simulation.
  *
  * Rotation: map1 -> map2 -> map1 -> ... (see `next`).
+ *
+ * "cinder" and "breach" are the painted maps of the Three.js client:
+ * cinder -> breach -> cinder -> ... "sump" is a third one, out of the rotation
+ * for now. They only run in rooms created with `{ maps: "volcano" }`: the
+ * Phaser client cannot draw them.
  */
 import { LAYERED_MAP } from "./layeredMap";
 import { LAYERED_MAP_2 } from "./layeredMap2";
 import { LOBBY_MAP } from "./lobbyMap";
+import { BREACH_MAP, CINDER_MAP, SUMP_MAP } from "./volcanoMaps";
+import type { EnemyTypeId } from "./enemyStats";
 import type { ModifierId } from "./modifiers";
 
-export type MapId = "lobby" | "map1" | "map2";
+export type MapId = "lobby" | "map1" | "map2" | "cinder" | "sump" | "breach";
 
 /** Subset of MapIds used as the room's ROTATING gameplay map. */
 export type GameMapId = Exclude<MapId, "lobby">;
@@ -54,6 +61,11 @@ export interface LayeredMapData {
   widthPx: number;
   heightPx: number;
   collisionGrid: Uint8Array;
+  /**
+   * What stops shots and blocks sight, when that differs from what stops
+   * walking: nobody walks on lava, but shots fly over it.
+   */
+  sightGrid?: Uint8Array;
   spawnPoint: { x: number; y: number };
   exitPoint: { x: number; y: number; width: number; height: number };
   enemySpawnZones: {
@@ -62,6 +74,8 @@ export interface LayeredMapData {
     y: number;
     width: number;
     height: number;
+    /** Types this zone draws from. Without it: the usual spawn odds. */
+    enemies?: EnemyTypeId[];
   }[];
 }
 
@@ -95,7 +109,38 @@ export const MAPS: Record<MapId, MapDef> = {
     },
     next: "map1",
   },
+  cinder: {
+    data: CINDER_MAP,
+    modifiers: [],
+    info: {
+      name: "Cinder Reach",
+      description: "Lava fields around an overgrown Orck camp.",
+    },
+    next: "breach",
+  },
+  breach: {
+    data: BREACH_MAP,
+    modifiers: [],
+    info: {
+      name: "Blackstone Breach",
+      description: "Chaos marines storm a waking Necron tomb. Both will turn on you.",
+    },
+    next: "cinder",
+  },
+  sump: {
+    data: SUMP_MAP,
+    modifiers: ["swift_movement"],
+    info: {
+      name: "Rustgut Sump",
+      description: "A greener, faster stretch of the volcano. Orck country.",
+    },
+    next: "cinder",
+  },
 };
 
 /** The first gameplay map a new room starts on. */
 export const DEFAULT_MAP: GameMapId = "map1";
+
+/** First map of a room, from the `maps` option it was created with. */
+export const firstMap = (maps: unknown): GameMapId =>
+  maps === "volcano" ? "cinder" : DEFAULT_MAP;

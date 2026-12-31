@@ -62,12 +62,16 @@ import { PulseSystem } from "../systems/PulseSystem";
 import { ShockSystem } from "../systems/ShockSystem";
 import { DashSystem } from "../systems/DashSystem";
 import { VortexSystem } from "../systems/VortexSystem";
+import { dealStarterCards } from "../systems/starterCards";
+import { readLoadout } from "../config/loadout";
 import {
   MAPS,
   DEFAULT_MAP,
+  firstMap,
   type MapId,
   type GameMapId,
 } from "../config/mapRegistry";
+import type { EnemyTypeId } from "../config/enemyStats";
 import { LOBBY_SPAWN_POINT, LOBBY_SPAWN_SLOTS } from "../config/lobbyMap";
 import {
   SKILL_DEFS,
@@ -148,14 +152,8 @@ const LOBBY_SPAWN_MIN_GAP = 32;
  */
 const LOBBY_EMPTY_GRACE_MS = 5 * 60 * 1000;
 
-/** Starter cards handed to FRESH players (all 5 slots filled). */
-const STARTER_CARDS: { skill: SkillId; level: number }[] = [
-  { skill: "shock", level: 1 },
-  { skill: "pulse", level: 1 },
-  { skill: "dash", level: 1 },
-  { skill: "heal", level: 1 },
-  { skill: "vortex", level: 1 },
-];
+/** How far a player can reach for a card on the ground, px. */
+const PICKUP_RANGE = 180;
 
 export class GameRoom extends Room {
   state = new RoomState();
@@ -186,6 +184,9 @@ export class GameRoom extends Room {
   /** True once this map's single elite enemy has spawned. */
   private eliteSpawned: boolean = false;
   private mapId: GameMapId = DEFAULT_MAP;
+  /** Which set of maps this room plays, and the one its runs start on. */
+  private maps: string = "";
+  private startMap: GameMapId = DEFAULT_MAP;
   private activeModifiers: ModifierId[] = [];
   /** True while a map transition is in progress (blocks re-trigger). */
   private transitioning: boolean = false;
@@ -272,7 +273,9 @@ export class GameRoom extends Room {
     );
     // The gameplay map is initialized up front (map1). Its systems
     // reset on every map transition (map1 -> map2 etc).
-    this.initMap(DEFAULT_MAP);
+    this.maps = options?.maps === "volcano" ? "volcano" : "";
+    this.startMap = firstMap(this.maps);
+    this.initMap(this.startMap);
     this.startSimulation();
     // Solo-run flag: carried from matchMaker.createRoom options.
     if (options && options.soloRun) {
@@ -376,6 +379,8 @@ export class GameRoom extends Room {
     this.state.groundCards.clear();
     this.state.eliteAlive = false;
     this.state.exitUnlocked = false;
+    this.state.eliteKills = 0;
+    this.state.eliteKillsNeeded = this.eliteKillThreshold();
     // Enemy spawn grace: no spawns for the first 5 seconds after the map
     // loads (gives arriving players a safe window).
     this.state.spawnGraceUntil = Date.now() + 5000;
@@ -606,12 +611,8 @@ export class GameRoom extends Room {
    * Pick an enemy type by spawn ratio: 40% tyranid / 30% mechanicus /
    * 20% tau / 10% orck.
    */
-  private pickEnemyType():
-    | "tyranid"
-    | "orck"
-    | "tau"
-    | "mechanicus"
-    | "caster" {
+  private pickEnemyType(only?: EnemyTypeId[]): EnemyTypeId {
+    if (only?.length) return only[Math.floor(Math.random() * only.length)];
     const r = Math.random();
     if (r < 0.4) return "tyranid";
     if (r < 0.55) return "mechanicus"; // halved 30% -> 15%, rest moved to caster
@@ -860,7 +861,7 @@ export class GameRoom extends Room {
           const alive = this.state.enemies.size;
           if (alive >= target) break;
           const spawnId = this.enemySystem.spawn(
-            this.pickEnemyType(),
+            this.pickEnemyType(z.enemies),
             // Spread the batch slightly so they don't stack: offset
             // each extra enemy within the zone's bounds.
             z.x + z.width / 2 + (s % 2 === 0 ? -s * 24 : s * 24),
@@ -974,7 +975,21 @@ export class GameRoom extends Room {
       return;
     }
     this.enemiesKilled++;
+    this.state.eliteKills = this.enemiesKilled;
     this.maybeSpawnElite();
+  }
+
+  /**
+   * Kills that bring out the elite. Based on the map's ACTUAL spawnable pool
+   * (one enemy per zone, zones never respawn) - NOT getTargetEnemyCount(),
+   * which can exceed the pool on maps with few zones (e.g. map2's 15 zones
+   * vs a 20+ target), making the elite unreachable and locking the exit.
+   */
+  private eliteKillThreshold(): number {
+    return Math.ceil(
+      MAPS[this.mapId].data.enemySpawnZones.length *
+        GAME_CONFIG.ELITE.SPAWN_KILL_THRESHOLD,
+    );
   }
 
   /**
@@ -988,21 +1003,12 @@ export class GameRoom extends Room {
     if (this.eliteSpawned) return;
     const zones = MAPS[this.mapId].data.enemySpawnZones;
     if (zones.length === 0) return;
-    // Threshold is based on the map's ACTUAL spawnable pool (one enemy
-    // per zone, zones never respawn) - NOT getTargetEnemyCount(), which
-    // can exceed the pool on maps with few zones (e.g. map2's 15 zones
-    // vs a 20+ target), making the elite unreachable and locking the exit.
-    const threshold = Math.ceil(
-      zones.length * GAME_CONFIG.ELITE.SPAWN_KILL_THRESHOLD,
-    );
-    if (this.enemiesKilled < threshold) {
-      return;
-    }
+    if (this.enemiesKilled < this.eliteKillThreshold()) return;
     const zone = zones[Math.floor(Math.random() * zones.length)];
     const eliteLevel =
       this.getHighestPlayerLevel() + GAME_CONFIG.ELITE.LEVEL_BONUS;
     const spawnId = this.enemySystem.spawn(
-      this.pickEnemyType(),
+      this.pickEnemyType(zone.enemies),
       zone.x + zone.width / 2,
       zone.y + zone.height / 2,
       eliteLevel,
@@ -1407,10 +1413,10 @@ export class GameRoom extends Room {
       if (Date.now() < gc.pickupLockUntil) return;
       const slot = msg?.slot | 0;
       if (slot < 0 || slot >= NUM_CARD_SLOTS) return;
-      // Must be close enough to pick up (2 tiles ~ 96px).
+      // Must be close enough to pick up (PICKUP_RANGE).
       const dx = gc.x - player.x;
       const dy = gc.y - player.y;
-      if (dx * dx + dy * dy > 96 * 96) return;
+      if (dx * dx + dy * dy > PICKUP_RANGE * PICKUP_RANGE) return;
       const card = gc.card;
       if (!card || !card.skill) return;
       // Equip into the exact slot; the replaced card (if any) drops.
@@ -1519,10 +1525,10 @@ export class GameRoom extends Room {
       if (Date.now() < gc.pickupLockUntil) return;
       const inv = msg?.inv | 0;
       if (inv < 0 || inv >= NUM_INVENTORY_SLOTS) return;
-      // Same 96px reach rule as HUD pickup (msg 11).
+      // Same reach rule as HUD pickup (msg 11).
       const dx = gc.x - player.x;
       const dy = gc.y - player.y;
-      if (dx * dx + dy * dy > 96 * 96) return;
+      if (dx * dx + dy * dy > PICKUP_RANGE * PICKUP_RANGE) return;
       const card = gc.card;
       if (!card || !card.skill) return;
       // Pickup should NEVER silently fail — if the target inventory slot
@@ -1645,6 +1651,17 @@ export class GameRoom extends Room {
       }
       this.startRun();
     },
+
+    // Load out: the starter cards picked in the lobby. { skills: 5 different ones }
+    23: (client: Client, msg: { skills: unknown }) => {
+      const player = this.state.players.get(client.sessionId);
+      const picked = readLoadout(msg?.skills);
+      if (!player || !picked || player.currentMapId !== "lobby") return;
+      player.loadout = picked;
+      dealStarterCards(player, true);
+      player.recomputeSkillLevels();
+      player.recomputeShield();
+    },
   };
 
   // ============================================================
@@ -1670,14 +1687,8 @@ export class GameRoom extends Room {
     // any client-supplied playerState to restore — progression lives in
     // the room and survives map transitions server-side.)
     player.initBaseStats();
-    for (let i = 0; i < NUM_CARD_SLOTS && i < STARTER_CARDS.length; i++) {
-      const sc = STARTER_CARDS[i];
-      const card = new CardInstance();
-      card.skill = sc.skill;
-      card.level = sc.level;
-      card.rarity = "common";
-      player.equippedSlots[i] = card;
-    }
+    player.loadout = readLoadout(options?.loadout);
+    dealStarterCards(player, true);
     player.recomputeSkillLevels();
     player.recomputeShield();
     applyPlayerModifiers(player, this.activeModifiers);
@@ -1872,9 +1883,9 @@ export class GameRoom extends Room {
 
     // Fresh map for the new run: resets per-map state (enemies, zones,
     // exit gate, spawn counters) and re-arms the 5s spawn grace. The
-    // room always restarts runs on map1 (DEFAULT_MAP) so mid-run joins
+    // room always restarts runs on its first map so mid-run joins
     // can't inherit a half-cleared deeper map.
-    this.initMap(DEFAULT_MAP);
+    this.initMap(this.startMap);
 
     this.state.runInProgress = true;
     // Party size = whoever was in the lobby when the run started.
@@ -1895,16 +1906,7 @@ export class GameRoom extends Room {
       p.initBaseStats();
       // Refill starter cards (lobby state has them already but be
       // explicit in case a future change clears them).
-      for (let i = 0; i < NUM_CARD_SLOTS && i < STARTER_CARDS.length; i++) {
-        if (!p.hasSlotCard(i)) {
-          const sc = STARTER_CARDS[i];
-          const card = new CardInstance();
-          card.skill = sc.skill;
-          card.level = sc.level;
-          card.rarity = "common";
-          p.equippedSlots[i] = card;
-        }
-      }
+      dealStarterCards(p);
       p.recomputeSkillLevels();
       p.recomputeShield();
       applyPlayerModifiers(p, this.activeModifiers);
@@ -1941,16 +1943,7 @@ export class GameRoom extends Room {
     player.initBaseStats();
     // Refill starter cards (lobby state has them already but be
     // explicit in case a future change clears them).
-    for (let i = 0; i < NUM_CARD_SLOTS && i < STARTER_CARDS.length; i++) {
-      if (!player.hasSlotCard(i)) {
-        const sc = STARTER_CARDS[i];
-        const card = new CardInstance();
-        card.skill = sc.skill;
-        card.level = sc.level;
-        card.rarity = "common";
-        player.equippedSlots[i] = card;
-      }
-    }
+    dealStarterCards(player);
     player.recomputeSkillLevels();
     player.recomputeShield();
     applyPlayerModifiers(player, this.activeModifiers);
@@ -1991,7 +1984,10 @@ export class GameRoom extends Room {
       // auto-start flag. The FIRST player to join it (our dead-loner)
       // will be teleported to map1 automatically — they don't have to
       // press Play a second time inside the new room's lobby.
-      const cache = await matchMaker.createRoom("game_room", { soloRun: true });
+      const cache = await matchMaker.createRoom("game_room", {
+        soloRun: true,
+        maps: this.maps,
+      });
       // Hand the new room id back to the client. It will leave this
       // room and joinById the new one (see client LobbyScene).
       client.send("playRedirected", {

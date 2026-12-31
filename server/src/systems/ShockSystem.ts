@@ -30,7 +30,7 @@ interface Seg {
 }
 
 export interface ShockCollisionResolver {
-  resolveTileCollision(
+  resolveSight(
     x: number,
     y: number,
     radius: number,
@@ -66,7 +66,7 @@ export class ShockSystem {
       const t = i / steps;
       const px = x1 + dx * t;
       const py = y1 + dy * t;
-      const res = this.mapSystem.resolveTileCollision(px, py, 2);
+      const res = this.mapSystem.resolveSight(px, py, 2);
       if (Math.hypot(res.x - px, res.y - py) > 0.5) {
         // Wall hit — return how far we got
         return (i - 1) / steps;

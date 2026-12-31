@@ -6,10 +6,10 @@ How the game works today, read from the server code. Numbers live in `server/src
 
 1. Players meet in the **lobby**, a safe map. Someone presses Play and the party enters map 1.
 2. Walking near a spawn zone triggers it once. It spawns as many enemies as there are players.
-3. After half of the map's zone enemies are dead, an **elite** appears. Killing it opens the exit.
+3. After half of the map's zone enemies are dead, an **elite** appears. Killing it opens the exit. `eliteKills` and `eliteKillsNeeded` in the room state let the client count down.
 4. At the exit, each player is offered map stats. One pick moves the whole party to the next map.
-5. Maps alternate: map 1, map 2, map 1, and so on. Enemy level follows the highest-level player.
-6. Dying wipes the player to level 1 with starter cards and returns them to the lobby.
+5. Maps alternate without end: map 1, map 2, map 1, and so on. Rooms of the Three.js client loop Cinder Reach, Blackstone Breach, Cinder Reach. Enemy level follows the highest-level player.
+6. Dying wipes the player to level 1 with starter cards and returns them to the lobby. The Three client lets the player pick the five starters there; otherwise they are shock, pulse, dash, heal and vortex.
 
 One Colyseus room is one party. The room has one active gameplay map (`state.mapId`); each player also has `currentMapId`, which is `lobby` while they wait.
 
@@ -53,7 +53,7 @@ A card is a skill with a level, a rarity and up to four rolled mods. Players hav
 
 A card has at most 2 prefixes and 2 suffixes. The tier comes from the enemy's level: one tier per 10 levels, up to 5.
 
-**Drops:** half of enemies carry a card, elites always do. An enemy uses its own card's mods against you, then drops it on death (common cards are not dropped). Dropped cards are locked for 0.5 s and can be picked up within 96 px. Rarity weights are common 30, uncommon 25, rare 20, epic 35, legendary 10, unique 25, shifted by enemy level and map stats.
+**Drops:** half of enemies carry a card, elites always do. An enemy uses its own card's mods against you, then drops it on death (common cards are not dropped). Dropped cards are locked for 0.5 s and can be picked up within 180 px. Rarity weights are common 30, uncommon 25, rare 20, epic 35, legendary 10, unique 25, shifted by enemy level and map stats.
 
 ## Skills
 
@@ -78,6 +78,8 @@ A card has at most 2 prefixes and 2 suffixes. The tier comes from the enemy's le
 | Caster | 200 | 60 | 20 | vortex, heal, pulse | Surges 30% faster within 200 px | 15% |
 | Tau | 100 | 50 | 200 | bolter, dash | Holds 300 px, backs off under 160, needs line of sight | 20% |
 | Orck | 500 | 45 | 50 | slam | Slow bruiser | 10% |
+| Chaos Marine | 350 | 55 | 30 | claw, slam | Rushes in | Blackstone Breach only |
+| Necron Warrior | 180 | 35 | 150 | bolter, shock | Keeps its distance like the Tau | Blackstone Breach only |
 
 - **Scaling per level:** +60% health, +10% attack, +2% crit. The `growth` field in the config is not used.
 - **Skills:** one unlocked, plus one per 5 levels. Level points are spread at random over skills and shield.

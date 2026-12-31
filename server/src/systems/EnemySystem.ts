@@ -34,6 +34,8 @@ export interface CollisionResolver {
     y: number,
     radius: number,
   ): { x: number; y: number };
+  /** The same test for shots and sight, which cross lava. */
+  resolveSight(x: number, y: number, radius: number): { x: number; y: number };
   /**
    * Move by (dx, dy) with continuous collision detection.
    * Sub-stepped so a fast enemy can never tunnel through a wall, and
@@ -153,12 +155,14 @@ export class EnemySystem {
       enemy.tickBleed(dt);
       switch (enemy.typeId) {
         case "tyranid":
+        case "chaos":
           this.updateTyranid(enemy, dt);
           break;
         case "orck":
           this.updateOrck(enemy, dt);
           break;
         case "tau":
+        case "necron":
           this.updateTau(enemy, dt);
           break;
         case "mechanicus":
@@ -342,7 +346,7 @@ export class EnemySystem {
       const t = i / steps;
       const px = x1 + dx * t;
       const py = y1 + dy * t;
-      const res = this.mapSystem.resolveTileCollision(px, py, 2);
+      const res = this.mapSystem.resolveSight(px, py, 2);
       if (Math.hypot(res.x - px, res.y - py) > 0.5) return false; // wall hit
     }
     return true;
@@ -606,7 +610,7 @@ export class EnemySystem {
     const atkDur =
       enemy.typeId === "orck"
         ? 500
-        : enemy.typeId === "tau"
+        : enemy.typeId === "tau" || enemy.typeId === "necron"
           ? 400
           : enemy.typeId === "mechanicus"
             ? 400

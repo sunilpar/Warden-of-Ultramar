@@ -84,6 +84,9 @@ export class Player extends Schema {
    */
   @type("string") displayName: string = "";
 
+  /** Starter cards picked in the lobby, in slot order. Null: the usual ones. Not synced. */
+  loadout: SkillId[] | null = null;
+
   // ---- Health (synced) ----
   @type("number") maxHealth: number = PLAYER_STATS.BASE.MAX_HEALTH;
   @type("number") currentHealth: number = PLAYER_STATS.BASE.MAX_HEALTH;

@@ -33,8 +33,8 @@ import { buildCardTooltipPanel } from "../ui/cardTooltip";
 import { showPickupFailedToast } from "../ui/toasts";
 import type { HudCardObj } from "../ui/hud/statsHud";
 
-const PICKUP_RANGE_PX = 96;
-// Server tolerance added to its 96 px check so a tiny client-prediction
+const PICKUP_RANGE_PX = 180; // same as PICKUP_RANGE in server GameRoom.ts
+// Server tolerance added to its range check so a tiny client-prediction
 // vs server-authoritative disagreement (moveSpeed * RTT) doesn't fail
 // pickup silently. Client uses this slightly larger value for its
 // pre-check; server still gates with the smaller radius.

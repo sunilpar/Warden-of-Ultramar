@@ -156,7 +156,7 @@ export class ProjectileSystem {
   /** True if the projectile center is inside a solid tile. */
   private hitsWall(proj: Projectile): boolean {
     // Sample the tile at the projectile center against the collision grid.
-    const res = this.mapSystem.resolveTileCollision(
+    const res = this.mapSystem.resolveSight(
       proj.x,
       proj.y,
       proj.radius,

@@ -44,7 +44,9 @@ export type EnemyTypeId =
   | "orck"
   | "tau"
   | "mechanicus"
-  | "caster";
+  | "caster"
+  | "chaos"
+  | "necron";
 
 export interface EnemyBaseConfig {
   /** Display title. */
@@ -229,6 +231,47 @@ export const ENEMY_STATS: Record<EnemyTypeId, EnemyTypeConfig> = {
       attack: 8,
     },
     xpReward: 250,
+  },
+  // The two armies of the Blackstone Breach (Three.js map set only).
+  chaos: {
+    id: "chaos",
+    title: "Chaos Marine",
+    description:
+      "A traitor in spiked black plate. Charges in with a chainaxe, and learns to split the ground with it.",
+    maxHealth: 350,
+    moveSpeed: 55,
+    attack: 30,
+    defence: 0.01,
+    critRate: 0.2,
+    shield: 80,
+    collisionRadius: 10,
+    hitboxW: 15,
+    hitboxH: 24,
+    potentialSkills: ["claw", "slam"],
+    aggroRadius: 500,
+    skillCooldown: { claw: 1.6, slam: 5.0 },
+    growth: { maxHealth: 110, moveSpeed: 0, attack: 8 },
+    xpReward: 250,
+  },
+  necron: {
+    id: "necron",
+    title: "Necron Warrior",
+    description:
+      "Living metal, woken from the tomb. Advances slowly behind a gauss flayer that never tires.",
+    maxHealth: 180,
+    moveSpeed: 35,
+    attack: 150,
+    defence: 0.01,
+    critRate: 0.2,
+    shield: 60,
+    collisionRadius: 10,
+    hitboxW: 14,
+    hitboxH: 20,
+    potentialSkills: ["bolter", "shock"],
+    aggroRadius: 700,
+    skillCooldown: { bolter: 3.2, shock: 6.0 },
+    growth: { maxHealth: 70, moveSpeed: 0, attack: 10 },
+    xpReward: 220,
   },
 };
 

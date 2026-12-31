@@ -1,0 +1,235 @@
+# Three.js client: style, renderer and asset guide
+
+`client-three/` is a second frontend for the same server. It draws 2D art with Three.js in an inked, Borderlands-like comic style, on painted maps of its own. Phaser stays the default client until you decide otherwise.
+
+It replaces, for this client, the 300-page *Hand-Inked Comic Book 2D Art Production Manual*. Most of those pages repeat one template. The parts that add something are condensed here, next to separate research (sources at the end).
+
+## 1. Run it
+
+| What | Command |
+|---|---|
+| Choose the frontend | `FRONTEND=phaser` or `FRONTEND=three` in the root `.env`, then `npm start` in `client/` |
+| One run only (PowerShell) | `$env:FRONTEND='three'; npm start` in `client/` (stays set until that terminal closes) |
+| Look at the art without a server | open `http://localhost:1234/?demo`, or `?demo=breach` for the second map |
+| Type check, build | `npm run typecheck`, `npm run build` in `client-three/` |
+| Pack a character after editing its `.aseprite` file | `npm run figures -- player --pack` in `client-three/` |
+| Rebuild the painted maps | `npm run maps` in `client-three/` |
+| Redraw the lobby, the card sheet, the map 2 tiles | `npm run lobby`, `npm run cards`, `npm run art` in `client-three/` |
+| Pack the cards after editing `art-src/cards.aseprite` | `npm run cards -- --pack` in `client-three/`. Without `--pack` it redraws them and overwrites your edits |
+| Look for stutter, without a server | `npm run bench` in `client-three/` |
+| Take screenshots of the running game | `node tools/look.mjs` in `client-three/` (see the top of the file) |
+| Serve a built copy, which loads faster on phones | `npm run host` in `client-three/` |
+
+Run `npm install` in `client-three/` once. It needs `client/` beside it, because it imports the shared map, movement and card files from there.
+
+`?demo` plays by itself until you press a key. Its damage and enemy behaviour are made up; use it to judge the look, not the balance.
+
+| Keyboard and mouse | Xbox controller | Action |
+|---|---|---|
+| WASD, mouse | Left stick, right stick | Move (eight directions), aim |
+| Left button, right button, Space, 1, 2 | RB, RT, B, X, Y | Card slots (hold to repeat) |
+| E | A | Pick up the nearest card. E fills an empty slot first, A puts it in the inventory |
+| Hover a card on the ground for 0.4 s | | Read it. While it is open: right click puts it in the inventory, left click takes or drags it. Before that, clicks still shoot |
+| I, C | Menu (≡), View (⧉) | Inventory, character |
+| X, or click beside the window | B | Close the inventory or character window |
+| Click a card | D-pad or left stick, A | Equip or discard; B goes back |
+| Enter, or click a sign | A play, Y co-op, X load out | Lobby. Typing a room code needs a keyboard |
+| L | | Style panel: outline, hatching, halftone, impact frames, shake, grade |
+| Wheel | | Zoom |
+| F9, then H or the button | | Developer view: frame rate, draw counts, hitboxes on or off |
+
+### Phones and tablets
+
+Any touch switches to the touch layout; a mouse, key or controller switches back. Phones play sideways.
+
+| Touch | Action |
+|---|---|
+| Left thumb in the circle at the bottom left | Move, and aim: at the nearest enemy in that direction, else the nearest one, else straight ahead |
+| Tap a card in the row at the bottom right | Use it with that aim. A dash goes where you walk |
+| Hold a card, drag off it, let go | Aim it yourself. It goes off when you let go; drag back onto the card to leave the aim to the game |
+| Tap loot beside you | Into the inventory, at once. Resting the finger on it shows its details; letting go still takes it. Or drag it to the bag button, an open bag or a card |
+| Bag and person, on the rim of the minimap | Inventory, character. The same button closes it |
+| Two fingers outside that circle, spread or pinched | Full screen, or back. After pinching out of it, Play no longer turns it on. iPhones have no full screen for pages |
+| With the inventory open | Tap a card to equip or discard it, drag it to a place, hold it to read it |
+
+`src/input/touch.ts` reads the fingers. The cards are the HUD's own slot row, moved by the `.touch` rules in `src/style.css`. Phones (`src/device.ts`) load the large sheets and maps at half size.
+
+New buttons: use `button()` or `onPress()` from `src/ui/dom.ts`, never `onclick` alone. After a quick swipe browsers send no click for the next tap.
+
+### Load out
+
+The lobby's Load out sign opens a window with every skill as a level 1 card. The player always has five, all different: choose a card, then a slot (or the other way round), or drag it. A card already in another slot trades places.
+
+- The choice is kept in the browser (`src/loadout.ts`) and sent when joining a room, or with message 23 while waiting in a co-op lobby.
+- The server checks it (`readLoadout` in `server/src/config/loadout.ts`: exactly five, known, different) and deals the cards at every start, also after a death (`server/src/systems/starterCards.ts`). Anything invalid, and the Phaser client, which sends nothing, gets the usual five.
+- Shield is not offered: it has no cast, and a level 1 card adds nothing. To offer it, add it to `LOADOUT_SKILLS`.
+
+### Minimap
+
+`src/ui/minimap.ts`: you in the middle, players green, enemies red, elites larger. It reaches 820 world units; friends further away wait at the rim. Top right on every device.
+
+### Play from other PCs and phones
+
+Everything goes through port 1234: the page server listens on every network address and passes lobby calls and game sockets to the game server on 2567 (`client/lan.ts`). Start `server/` and `client/` as usual, open the port once, and visit `http://<address of the host PC>:1234`. Touch controls exist only here, so use `FRONTEND=three` for phones.
+
+| The game runs on | In a Windows PowerShell opened as administrator, in the repo folder |
+|---|---|
+| Windows | `powershell -ExecutionPolicy Bypass -File .\lan.ps1` |
+| WSL | `powershell -ExecutionPolicy Bypass -File .\lan.ps1 -Wsl`. Again after each restart of WSL, because its address changes. Add `-Distro <name>` if it is not your default one |
+| Close the port again | add `-Remove` |
+
+- The script prints the address to open. It lets in only devices on the same network. Friends elsewhere need a private network such as Tailscale; do not open the port on the router, because the page server is a development tool.
+- In WSL, run `npm install` inside WSL: `node_modules` from Windows does not work there. Keep the repo in the Linux home folder; under `/mnt/c` it is slow and does not notice edits.
+- Page opens on the host but not on a phone: check that both are on the same Wi-Fi, not a guest network, which often separates devices.
+
+The browser reports a controller only after its first button press. The on-screen key labels follow whichever device was used last (`src/input/pad.ts`).
+
+## 2. The style in one page
+
+**Borderlands is not cel shading.** The studio says so itself: textures are painted and inked by hand, and a shader only adds the outer outline. Copying only the outline gives a flat cartoon. The look comes from five things, in this order:
+
+1. **Silhouette.** You recognise the character filled in with black. Fix this first; no shader can.
+2. **Value groups.** Two or three clear light/dark areas per figure, readable when small.
+3. **Ink with a hierarchy.** Outer contour thickest, overlaps medium, folds thin, texture thinnest. Never one even sticker line all around.
+4. **Painted base.** Broad gouache-like colour, few gradients, hatching that follows the form, chipped edges.
+5. **Restraint.** Too much ink reads as dirt. Busy on the focus (face, weapon), quiet elsewhere. Ground stays calmer than characters.
+
+**Impact frames** come from hand-drawn animation: at the moment of contact, one to three drawings are replaced by pure high-contrast ones, with speed lines aimed at the contact point. The timing is long wind-up, very short strike, long settle. Action is held at about 12–14 drawings a second even though movement stays smooth.
+
+### Rules
+
+| Do | Avoid |
+|---|---|
+| Near-black ink `#140f1c`, warm paper `#fff3dc` | Pure black and pure white |
+| Light from the upper left, always | A different light per sprite |
+| Effects with a start, a peak and a decay | Soft fades and glowing blur |
+| Danger shown by shape and value | Danger shown by colour alone |
+| Every loot card has a beam, a shape and a colour | Loot that blends into the floor |
+| Impact frames for big moments only | Flashing on every hit |
+
+## 3. How the renderer does it
+
+| Look | How | File |
+|---|---|---|
+| Characters and props | Drawn frame by frame by a small drawing studio, five directions each, mirrored for the other three | `tools/studio/` |
+| Volcanic ground | A shader paints rock, ash and grass from a small distance map **once, while loading**, into pictures of 2 pixels per world unit. Each frame only shows them, and adds moving lava and light | `src/render/land.ts`, `tools/build-maps.mjs` |
+| Playable on a slow graphics card | After about a second of slow frames: every second frame on fast screens, then a lower resolution. It stays that way until you reload | `adapt` in `src/render/stage.ts` |
+| Cel shading on flat sprites | A second image per sheet stores the surface direction; light falls in flat steps | `src/render/sprite.ts` |
+| Outline with uneven weight | Distance to the silhouette, thicker on the shadow side, redrawn about 7 times a second | `src/render/sprite.ts` |
+| Animation | Real drawn frames; walk speed follows the distance covered | `src/game/actors.ts`, `src/render/atlas.ts` |
+| Standing props | Loose map tiles that belong together are joined, get a shadow and sort by their feet | `src/render/map.ts` |
+| Slashes, explosions, lightning, blood, cracks | Drawn by shaders, 14 steps a second, no textures | `src/render/fx.ts` |
+| Impact frames, halftone, grade, page edge | One full-screen pass | `src/render/stage.ts` |
+| Damage numbers, "KRAK!" bursts, bars | 2D canvas on top | `src/render/overlay.ts` |
+| HUD, cards, panels | HTML and CSS, with your `HUDBL2.png` | `src/ui/`, `src/style.css` |
+
+**Data flow.** `src/net/session.ts` joins the room. `src/game/world.ts` compares the synced state with what is on screen every frame and creates, moves or removes things. A changed `hitSeq` becomes a hit; a missing enemy becomes a death. `src/main.ts` holds input and prediction, using the same `movement.ts` and `prediction.ts` as Phaser.
+
+**Hits** are kept quiet so fights stay readable. An ordinary hit is a white flash and a number; the lost health stays white on the bar for a moment, then drains. **Impact frames** (the whole screen turning to ink) play only when an elite dies. Pages are held 0.06 s each. At most one sequence per 1.2 s, to stay below the three-flashes-a-second limit for photosensitive players. They start switched off for people whose system asks for reduced motion, and the L panel turns them off for anyone.
+
+**Things that must stay true**
+
+- Drawing never changes gameplay. Hit-stop freezes drawings, not movement or network.
+- Effect sizes come from the server's radius and range. If a skill's shape changes, change its case in `world.ts`.
+- The server is always told a 1280×720 view, whatever the zoom, because it uses that to spawn enemies.
+- Sheets face left. The code mirrors them for right, and mirrors the light so it stays upper left.
+
+### Keeping it smooth
+
+A new shader, picture or sprite freezes the game for a moment the first time it is drawn. So:
+
+- **Load everything in `start()`** (`src/main.ts`). `stage.warm()` builds the shaders and really draws a thing once. New kinds of drawing belong in `World.preload()`, maps of the loop in the list in `start()`.
+- **Reuse, do not rebuild.** Sprites and effects go back into a stock when they are done (`sprite.ts`, `fx.ts`); maps are kept.
+- **Others walk evenly** from one server update to the next (`glide` in `src/game/actors.ts`). The server sends about 20 a second.
+- **Measure, do not guess:** `npm run bench` plays the lobby and three fights by itself and prints the slowest frames. F9 shows the frame rate in the game. The "test sum" line tells whether the computer itself slowed down.
+
+### Where to tune
+
+| To change | Edit |
+|---|---|
+| Default strengths, zoom, steps per second | `src/look.ts` |
+| Per-map shadow and light colour, ground brightness | `MAPS` in `src/render/map.ts` |
+| Character size, animation speed, blood colour | `FIGURES` in `src/game/actors.ts` |
+| Which hits trigger what | `checkHit` and `kill` in `src/game/world.ts` |
+| Colours and layout of the HUD | `src/style.css` |
+
+## 4. Art files
+
+| File in `client-three/` | What it is |
+|---|---|
+| `art-src/player.aseprite` | The main character: 390 frames, one tag per animation and direction (`walk_s` is down, `walk_n` is up) |
+| `art-src/{orck,tyranid,tau,mechanicus,caster,chaos,necron}.aseprite` | Enemies |
+| `art-src/{props,big}.aseprite` | Map props; `big` holds the gunship, the Chaos shrine and the Necron monolith. The Necron pieces are in `tools/studio/necrontyr.js` |
+| `art-src/cards.aseprite` | The nine skill cards, base and upgraded, on layers (backdrop, behind, subject, front), and a border per rarity. Drawn by `tools/studio/cardmodels.js` and `cardpaint.js`, packed into `public/ink/cards.webp` |
+| `public/ink/tiles_lobby.webp` | The lobby: your own lobby sheet repainted at four times the size (`tools/studio/repaint.js`) |
+| `public/ink/<name>.webp`, `.data.webp`, `.json` | Packed from the above. This is what the game loads; never edit it |
+
+**To edit a character:** draw on the `ink` layer, keep the tag names, save, then run `npm run figures -- player --pack`. The number of frames in a tag may change. The hidden `surface` layer holds light directions: leave it alone. If you repaint a figure with a new shape, light on the new parts is flat until that layer is redrawn.
+
+**Without `--pack` the command draws the figure again and overwrites your edits.**
+
+Player animations: idle 8, walk 14, strafe 14, halt 4, shoot 5, slash 8, slam 8, cast 5, dash 2, hit 2, die 8. Enemies: idle 6, walk 8, attack 6, hit 2, die 7 (Chaos: walk 10, attack 7). Directions: s, sw, w, nw, n; the game mirrors the left-facing ones for the right.
+
+`art-src/` is not in git because it is over 100 MB. Add the ones you edited by hand: `git add -f art-src/player.*`. On a new computer `npm run figures` and `npm run cards` draw the rest again.
+
+Rules for new drawings: light from the **upper left**, transparent background, **no cast shadow, glow or floor line** (the renderer adds shadow and outer outline), same foot position in every frame.
+
+### Painted maps
+
+A run loops for ever: **Cinder Reach → Blackstone Breach → Cinder Reach → …** (`next` in `server/src/config/mapRegistry.ts`). You arrive in a gunship and leave in one. In Blackstone Breach Chaos marines hold the west, Necrons the east, and both spawn along the front between them. A third map, Rustgut Sump, is finished but out of the loop; to add it, change `next`.
+
+The maps are made by `tools/build-maps.mjs`, which writes the same JSON to `client/src/maps/volcano/` and `server/src/config/maps/volcano/`. Only orcks spawn on the green ground of Cinder Reach and Rustgut Sump. The server uses these maps for rooms opened by this client (`?maps=volcano`); Phaser rooms keep map 1 and map 2, and a Phaser player cannot join a volcanic room.
+
+### Prompt templates
+
+For an image generator. Fix faces, hands and weapons by hand afterwards, and check every frame against the first.
+
+**Character master**
+
+> Full-body game character, [WHO, ARMOUR, WEAPON], facing left, three-quarter top-down view, neutral combat stance. Hand-inked comic art: painted gouache base in 5–7 flat colours, confident brush-pen lines with varied weight, heavy outer contour, thin inner folds, sparse hatching in the shadows only. Light from upper left. Clear silhouette, readable at 64 pixels. Plain transparent background, no shadow, no text.
+
+**Animation row**
+
+> The same character as the reference image, identical armour, colours and proportions. [6]-frame [WALK / ATTACK / DEATH] cycle in one horizontal row, equal cells, feet on the same line, facing left. Frame 1 [POSE] … frame 6 [POSE]. Same ink style. Transparent background, no shadow.
+
+**Avoid (negative prompt)**
+
+> photorealistic, 3D render, smooth airbrush gradient, uniform outline, sticker border, drop shadow, glow, bloom, blurry, extra limbs, cropped weapon, text, watermark, background
+
+### Accept or reject
+
+Score each 0–3. Reject below 12, or if any one is 0.
+
+| Check | Question |
+|---|---|
+| Silhouette | Can you name it from the black shape at 64 px? |
+| Value | Does it still read in greyscale on the map floor? |
+| Ink | Is there a clear thick, medium, thin order? |
+| Consistency | Same armour, colours and height in every frame? |
+| Motion | Is the strike frame clearly different from the wind-up? |
+| Fit | Next to the player in `?demo`, does it belong to the same game? |
+
+## 5. Limits today
+
+- Missing compared with Phaser: the skill-point batch screen (points are spent one at a time), and the map-bonus toggle in the character panel.
+- Loading takes about 4 to 20 s, longest the first time or while the computer is throttled, because everything for the run is made ready then. The painted maps use about 250 MB of graphics memory each.
+- iPhones do not let a page fill the screen. Add it to the Home Screen from the share menu to lose the address bar.
+- There are no automatic tests for this client.
+
+## 6. Sources
+
+Borderlands and comic style
+- [A Fine Line, Computer Graphics World](https://www.cgw.com/Publications/CGW/2009/Volume-32-Issue-11-Nov-2009-/A-Fine-Line.aspx)
+- [Borderlands 2 art director interview, Game Developer](https://www.gamedeveloper.com/art/interview-em-borderlands-2-em-art-director-cooke-brings-color-to-the-desert)
+- [Borderlands 3 art director Scott Kester, Cook and Becker](https://www.cookandbecker.com/en/article/224/borderlands-3-art-director-scott-kester-on-communicating-an-attitude.html)
+- [Borderlands explains its "not cel-shaded" style, Destructoid](https://www.destructoid.com/borderlands-explains-its-not-cel-shaded-actually-art-style/)
+
+Impact frames and timing
+- [Demon Slayer's visual grammar, J.-B. Siraudin](https://jbsiraudin.github.io/blog/demon-slayer-visual-grammar)
+
+Lighting and outlines on 2D sprites
+- [Laigter: normal map generation](https://laigter.readthedocs.io/en/latest/HowTo/normal-map-generation.html)
+- [Normal map generation techniques for pixel art, arXiv 2212.09692](https://ar5iv.labs.arxiv.org/html/2212.09692)
+- [Outline around a PNG sprite, three.js forum](https://discourse.threejs.org/t/how-to-create-a-simple-outline-around-a-png-sprite/6921)
+
+Production rules: *Hand-Inked Comic Book 2D Art AI Production Manual* (your PDF).

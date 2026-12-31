@@ -1,0 +1,21 @@
+/** Small pictures shared by the HUD (as SVG) and the edge-of-screen guides (as canvas paths). 24 units wide. */
+export const ICON = {
+  skull: "M12 2C6.500 2 3 5.800 3 10.600c0 3 1.400 5 3.200 6.200V20.500h2.400v-2h1.500v2h3.800v-2h1.500v2h2.400v-3.700c1.800-1.200 3.200-3.200 3.200-6.200C21 5.800 17.500 2 12 2zM8.300 8.600a2.400 2.400 0 1 1 0 4.800 2.400 2.400 0 0 1 0-4.800zM15.700 8.600a2.400 2.400 0 1 1 0 4.800 2.400 2.400 0 0 1 0-4.800zM12 13l1.600 2.900h-3.200z",
+  bag: "M7.500 1.500l2.300 1.600L12 1.500l2.200 1.600 2.300-1.600-1.300 4.500H8.800zM8 7.400h8c3.300 2.300 5.500 6 5.500 9.600 0 3.700-2.500 5.500-6 5.500h-7c-3.500 0-6-1.800-6-5.500 0-3.600 2.200-7.300 5.500-9.600zM9 12v6.500h6V12z",
+  person: "M12 2a4.600 4.600 0 0 1 4.600 4.600v1.200A4.600 4.600 0 0 1 12 12.400a4.600 4.600 0 0 1-4.600-4.600V6.600A4.600 4.600 0 0 1 12 2zM3 21.500v-2.300c0-3 2.600-5.200 5.600-5.200h6.800c3 0 5.600 2.200 5.600 5.200v2.300z",
+  cross: "M5.500 2.500L12 9l6.500-6.500 3 3L15 12l6.500 6.500-3 3L12 15l-6.500 6.500-3-3L9 12 2.500 5.500z",
+  ship: "M12 1l2.200 4.500V9.500L22.500 14v3.200l-8.300-1.700V19l3.200 2v2L12 21.800 6.600 23v-2l3.200-2v-3.500L1.500 17.200V14l8.300-4.500V5.500z",
+};
+export type IconName = keyof typeof ICON;
+
+export function icon(name: IconName): SVGSVGElement {
+  const box = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  box.setAttribute("viewBox", "0 0 24 24");
+  box.ariaHidden = "true";
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  p.setAttribute("d", ICON[name]);
+  p.setAttribute("fill", "currentColor");
+  p.setAttribute("fill-rule", "evenodd");
+  box.append(p);
+  return box;
+}

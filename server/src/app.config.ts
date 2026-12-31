@@ -47,7 +47,8 @@ const server = defineServer({
      *   No request body required. Always returns 200 + {code, roomId} on
      *   success; 500 if all 8 retry attempts collided (effectively never).
      */
-    app.post("/api/lobby/create", async (_req: Request, res: Response) => {
+    app.post("/api/lobby/create", async (req: Request, res: Response) => {
+      const maps = req.query.maps === "volcano" ? "volcano" : "";
       const MAX_ATTEMPTS = 8;
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
         const code = generateLobbyCode();
@@ -55,6 +56,7 @@ const server = defineServer({
           // matchMaker.createRoom returns a CacheEntry with the roomId.
           const cache = await matchMaker.createRoom("game_room", {
             lobbyCode: code,
+            maps,
           });
           // Register the code in the registry NOW, BEFORE returning the
           // JSON response. The dialog auto-copies the code the moment
@@ -64,7 +66,7 @@ const server = defineServer({
           // entry in GameRoom.onJoin). Registering eagerly closes that
           // race. `leaderId` is empty here - GameRoom.onJoin stamps it
           // via setLobbyLeader() once the creator connects.
-          const registered = registerLobby(code, cache.roomId, "");
+          const registered = registerLobby(code, cache.roomId, "", maps);
           if (!registered) {
             // Vanishingly rare collision with a concurrent create
             // using the same code. The room is now unreachable via
@@ -98,10 +100,11 @@ const server = defineServer({
      *   to join it is auto-teleported to map1 by GameRoom.onCreate +
      *   onJoin's isSoloRun branch (no second Play click needed).
      */
-    app.post("/api/lobby/solo", async (_req: Request, res: Response) => {
+    app.post("/api/lobby/solo", async (req: Request, res: Response) => {
       try {
         const cache = await matchMaker.createRoom("game_room", {
           soloRun: true,
+          maps: req.query.maps,
         });
         res.json({ roomId: cache.roomId });
       } catch (e) {
@@ -137,6 +140,15 @@ const server = defineServer({
           error: "lobby_not_found",
           message:
             "No lobby with that code. Ask the host to share their 6-character code, or create your own lobby.",
+        });
+        return;
+      }
+      // The volcanic maps exist only in the Three.js client.
+      if (entry.maps && codeRaw.maps !== entry.maps) {
+        res.status(409).json({
+          error: "lobby_other_client",
+          message:
+            "That room plays the volcanic maps. Join it with the Three.js client.",
         });
         return;
       }

@@ -47,6 +47,9 @@ export class RoomState extends Schema {
    * The exit transition is fully server-authoritative.
    */
   @type("boolean") exitUnlocked: boolean = false;
+  /** Kills on this map so far, and how many bring out the elite. */
+  @type("number") eliteKills: number = 0;
+  @type("number") eliteKillsNeeded: number = 0;
   /** True while this map's elite enemy is alive (client boss HUD). */
   @type("boolean") eliteAlive: boolean = false;
   /**

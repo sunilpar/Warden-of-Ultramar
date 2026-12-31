@@ -1,0 +1,42 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "server",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "server",
+        "start"
+      ],
+      "port": 2567
+    },
+    {
+      "name": "three",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "client-three",
+        "start",
+        "--",
+        "--no-open"
+      ],
+      "port": 1234
+    },
+    {
+      "name": "client (follows FRONTEND)",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "client",
+        "start",
+        "--",
+        "--no-open",
+        "--port",
+        "1235",
+        "--strictPort"
+      ],
+      "port": 1235
+    }
+  ]
+}

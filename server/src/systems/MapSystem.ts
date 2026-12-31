@@ -76,6 +76,17 @@ export class MapSystem {
     return resolveCircleTileCollision(x, y, radius, this.world);
   }
 
+  /** Like resolveTileCollision, for shots and sight: these cross lava. */
+  resolveSight(
+    x: number,
+    y: number,
+    radius: number,
+  ): { x: number; y: number } {
+    const { sightGrid } = this.data;
+    const world = sightGrid ? { ...this.world, grid: sightGrid } : this.world;
+    return resolveCircleTileCollision(x, y, radius, world);
+  }
+
   /**
    * Move a circle by (dx, dy) with CONTINUOUS COLLISION DETECTION.
    *

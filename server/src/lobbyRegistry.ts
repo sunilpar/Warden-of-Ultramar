@@ -37,6 +37,8 @@ export interface LobbyRegistryEntry {
    * is mid-run (so the group can't get a late drop-in).
    */
   leaderInLobby: boolean;
+  /** Map set the room plays: "" for the normal maps, "volcano" for the new ones. */
+  maps: string;
   /** Server timestamp (ms) the entry was created - for debugging. */
   createdAt: number;
 }
@@ -98,6 +100,7 @@ export function registerLobby(
   code: string,
   roomId: string,
   leaderId: string,
+  maps = "",
 ): boolean {
   if (entries.has(code)) return false;
   entries.set(code, {
@@ -105,6 +108,7 @@ export function registerLobby(
     roomId,
     leaderId,
     leaderInLobby: true,
+    maps,
     createdAt: Date.now(),
   });
   byRoom.set(roomId, code);

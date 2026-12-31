@@ -1,0 +1,31 @@
+{
+  "name": "client-three",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Three.js frontend: inked comic look. Same server and assets as client/.",
+  "scripts": {
+    "start": "vite",
+    "build": "vite build",
+    "host": "vite build && vite preview",
+    "typecheck": "tsc --noEmit",
+    "figures": "node tools/studio/build.mjs",
+    "maps": "node tools/build-maps.mjs",
+    "art": "node tools/build-art.mjs",
+    "lobby": "node tools/build-lobby.mjs",
+    "cards": "node tools/build-cards.mjs",
+    "bench": "node tools/bench.mjs"
+  },
+  "dependencies": {
+    "@colyseus/sdk": "^0.17.0",
+    "@fontsource/bangers": "^5.2.0",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.180.0",
+    "puppeteer-core": "^26.3.0",
+    "sharp": "^0.34.0",
+    "typescript": "^5.9.3",
+    "vite": "^6.0.0"
+  }
+}

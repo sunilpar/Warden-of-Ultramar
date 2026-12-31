@@ -1,0 +1,5 @@
+node_modules
+dist
+# Layered drawings made by "npm run figures" and "npm run cards" (about 115 MB). Force-add the ones you edit by hand:
+#   git add -f art-src/player.aseprite
+art-src
