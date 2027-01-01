@@ -73,7 +73,7 @@ try {
     await page.waitForFunction("window.warden?.world.map && window.warden.stage.fade < 0.01", { timeout: 120000 });
   });
   await phase("lobby", () => wait(6000));
-  for (const map of ["cinder", "breach", "cinder"]) {
+  for (const map of ["cinder", "breach", "macragge", "cinder"]) {
     await phase(`enter ${map}`, async () => {
       await page.evaluate(async (id) => {
         const { DemoRoom } = await import("/src/demo.ts");

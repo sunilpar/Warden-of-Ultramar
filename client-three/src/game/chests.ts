@@ -1,5 +1,6 @@
 import type * as THREE from "three";
 import { loadAtlas, type Atlas } from "../render/atlas";
+import { asRarity, RARITY_COLORS } from "@client/config/skillDefs";
 import { Kind, type Fx } from "../render/fx";
 import { LAYER } from "../render/glsl";
 import { InkSprite } from "../render/sprite";
@@ -19,6 +20,9 @@ const FEET = 30;
 interface Box {
   x: number; y: number; sprite: InkSprite; beam: Fx | null; opened: boolean;
   /** Seconds into the rattle or the opening, or -1. */
+  rarity: string; color: number;
+  /** Not to be seen before this. */
+  born: number;
   at: number; rattleAt: number; openedAt: number; burst: boolean; cards: number; xp: number;
 }
 /** An elite about to burst: it swells for `wait` seconds, then its cards fly. */
@@ -70,13 +74,34 @@ export class Chests {
         const sprite = this.make();
         sprite.place(c.x, c.y + FEET);
         sprite.addTo(group);
-        b = { x: c.x, y: c.y, sprite, beam: null, opened: c.opened, at: -1, rattleAt: this.time + 1 + Math.random() * 3, openedAt: -99, burst: true, cards: 0, xp: 0 };
+        const born = this.time - this.held.at < 2 && Math.hypot(this.held.x - c.x, this.held.y - c.y) < 500 ? this.held.until : 0;
+        b = { born, x: c.x, y: c.y, sprite, beam: null, rarity: "", color: GOLD[0], opened: c.opened, at: -1, rattleAt: this.time + 1 + Math.random() * 3, openedAt: -99, burst: true, cards: 0, xp: 0 };
         if (c.opened) sprite.show(this.atlas.frames.looted[0]);
-        else b.beam = this.world.stage.fx.spawn(Kind.beam, { x: c.x, y: c.y - 74, size: [30, 104], life: 1, loop: true, light: GOLD[0], alpha: 0.55, layer: LAYER.actor + c.y + FEET - 1 });
+        else b.beam = this.world.stage.fx.spawn(Kind.beam, { x: c.x, y: c.y - 74, size: [30, 104], life: 1, loop: true, delay: Math.max(0, born - this.time), light: GOLD[0], alpha: 0.55, layer: LAYER.actor + c.y + FEET - 1 });
         this.all.set(id, b);
       }
+      // What is inside is rolled when its guards appear; from then on the chest shows its best card
+      if (!b.opened && this.time >= b.born && c.rarity && c.rarity !== b.rarity) this.mark(b, c.rarity);
       if (c.opened && !b.opened) this.open(b, c.xp ?? 0);
     });
+  }
+
+  private held = { x: 0, y: 0, at: -99, until: 0 };
+  /** A boss falls: the chest it leaves shows only once it is gone. */
+  hold(x: number, y: number, sec: number): void { this.held = { x, y, at: this.time, until: this.time + sec }; }
+
+  private mark(b: Box, rarity: string): void {
+    b.rarity = rarity;
+    b.color = RARITY_COLORS[asRarity(rarity)];
+    b.sprite.u.uHalo.value.set(b.color);
+    b.sprite.u.uHaloSize.value = 2.4;
+    b.beam?.u.uA.value.set(b.color);
+    if (b.beam) b.beam.u.uAlpha.value = 0.85;
+    const { stage } = this.world;
+    if (!stage.isVisible(b.x, b.y)) return;
+    stage.fx.spawn(Kind.star, { x: b.x, y: b.y, size: 62, life: 0.35, light: 0xffffff, dark: b.color });
+    stage.fx.spawn(Kind.ring, { x: b.x, y: b.y + FEET - 4, size: [70, 46], life: 0.45, light: 0xffffff, dark: b.color, layer: LAYER.groundFx });
+    stage.flash(b.x, b.y, 200, b.color, 1.4, 0.35);
   }
 
   /** An elite died here (server position): it bursts like a chest, only wilder. */
@@ -98,20 +123,22 @@ export class Chests {
     Object.assign(b, { opened: true, at: 0, openedAt: this.time, burst: false, cards: 0, xp });
     if (b.beam) b.beam.dead = true;
     b.beam = null;
+    b.sprite.u.uHaloSize.value = 0;
     this.world.puffs(b.x, b.y + FEET, 6, 30);
     this.world.stage.shake(0.2);
   }
 
   /** The lid is off, or the elite is in pieces: everything that says "this is good". */
-  private spill(b: { x: number; y: number; xp: number }, wild = false): void {
+  private spill(b: { x: number; y: number; xp: number; rarity?: string; color?: number }, wild = false): void {
+    const glow = b.rarity ? b.color! : GOLD[1];
     const { stage, overlay } = this.world;
     const [x, y] = [b.x, b.y - 6];
     const over = LAYER.actor + b.y + FEET;
     stage.fx.spawn(Kind.star, { x, y: y - 10, size: 92, life: 0.42, light: 0xfff3b0, dark: GOLD[1], layer: over - 0.4 });
-    stage.fx.spawn(Kind.ring, { x, y: y + 22, size: [128, 84], life: 0.5, light: GOLD[0], dark: GOLD[1], layer: LAYER.groundFx });
+    stage.fx.spawn(Kind.ring, { x, y: y + 22, size: [128, 84], life: 0.5, light: GOLD[0], dark: glow, layer: LAYER.groundFx });
     stage.fx.spawn(Kind.crack, { x, y: y + 34, size: [84, 58], life: 7, arc: 3.1, layer: LAYER.decal });
     // A pillar of light, then a thinner one inside it
-    stage.fx.spawn(Kind.beam, { x, y: y - 168, size: [74, 190], life: 1.5, light: GOLD[1], layer: over - 0.5 });
+    stage.fx.spawn(Kind.beam, { x, y: y - 168, size: [74, 190], life: 1.5, light: glow, layer: over - 0.5 });
     stage.fx.spawn(Kind.beam, { x, y: y - 190, size: [34, 212], life: 2.1, light: 0xfff0b0, layer: over - 0.45 });
     for (let i = 0; i < 10; i++) {
       const a = -Math.PI * (0.08 + (0.84 * i) / 9);
@@ -148,7 +175,7 @@ export class Chests {
     const { frames } = this.atlas;
     for (const b of this.all.values()) {
       const seen = this.world.stage.isVisible(b.x, b.y, 120);
-      b.sprite.visible = seen;
+      b.sprite.visible = seen && (b.opened || this.time >= b.born);
       if (b.opened) {
         if (b.at < 0) continue;
         b.at += art;
@@ -209,7 +236,7 @@ export class Chests {
 
   lights(add: (x: number, y: number, radius: number, color: number, power: number) => void): void {
     for (const b of this.all.values()) {
-      if (!b.opened) add(b.x, b.y, 120, GOLD[1], 0.5 + 0.14 * Math.sin(this.time * 3.2 + b.x));
+      if (!b.opened) this.time >= b.born && add(b.x, b.y, b.rarity ? 150 : 120, b.rarity ? b.color : GOLD[1], 0.5 + 0.14 * Math.sin(this.time * 3.2 + b.x));
       else if (b.at >= 0) add(b.x, b.y - 10, 210, GOLD[0], 0.9);
     }
     for (const p of this.pinatas) add(p.x, p.y, 230, GOLD[0], p.burst ? 1 - p.at / 2 : p.at * 2);

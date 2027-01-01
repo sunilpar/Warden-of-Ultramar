@@ -6,6 +6,7 @@ import tileset1 from "@client/maps/64Maps/BLtileshet1.json";
 import breach from "@client/maps/volcano/breach.json";
 import cinder from "@client/maps/volcano/cinder.json";
 import hall from "@client/maps/volcano/hall.json";
+import macragge from "@client/maps/volcano/macragge.json";
 import sump from "@client/maps/volcano/sump.json";
 import type { CircleGrid } from "@client/maps/movement";
 import { PHONE } from "../device";
@@ -14,7 +15,7 @@ import { HallView, type HallJson } from "./hall";
 import { LandView, landData, type LandJson } from "./land";
 import { InkSprite } from "./sprite";
 
-export type MapId = "lobby" | "map1" | "map2" | "cinder" | "sump" | "breach";
+export type MapId = "lobby" | "map1" | "map2" | "cinder" | "sump" | "breach" | "macragge";
 
 /** What the game needs to know about any map. */
 export interface MapBase {
@@ -73,6 +74,7 @@ export const MAPS: Record<MapId, MapArt> = {
   cinder: painted(cinder, 0x33204a, 0xffdfb8),
   sump: painted(sump, 0x2a2450, 0xffe6b8),
   breach: painted(breach, 0x24204c, 0xffdcc0),
+  macragge: painted(macragge, 0x2c4a7a, 0xfff0c8),
 };
 function tiled(name: string, data: MapData, url: string, ground: number, cool: number, warm: number): MapArt {
   return { name, data, tiles: { data, url, ground }, cool, warm };

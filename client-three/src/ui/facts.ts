@@ -27,7 +27,7 @@ export function skillFacts(skill: string, level: number, me: Me | null): [label:
     case "slam":
       return [["Damage", hit()], ["Cooldown", sec(def.cooldown)], crit, ["Range", n(S.SLAM_DEF.range(level))], ["Width", n(S.getSlamHalfWidth(level) * 2)], ...(S.slamBypassesWalls(level) ? [["Walls", "Passes through"] as [string, string]] : [])];
     case "pulse":
-      return [["Damage", n(S.pulseDamage(level))], ["Cooldown", sec(S.pulseCooldown(level))], crit, ["Radius", n(S.pulseRadius(level))], ...(S.pulseShockChance(level) ? [["Shock chance", pct(S.pulseShockChance(level))] as [string, string]] : [])];
+      return [["Damage", n(S.pulseDamage(level, "player", attack))], ["Cooldown", sec(S.pulseCooldown(level))], crit, ["Radius", n(S.pulseRadius(level))], ...(S.pulseShockChance(level) ? [["Shock chance", pct(S.pulseShockChance(level))] as [string, string]] : [])];
     case "shock":
       return [["Damage", n(S.shockDamage(level))], ["Cooldown", sec(def.cooldown)], crit, ["Range", n(S.shockRange(level))], ["Targets", n(S.shockTargets(level))], ["Chains", n(S.shockChains(level))]];
     case "sword":
@@ -50,7 +50,7 @@ export function skillFacts(skill: string, level: number, me: Me | null): [label:
 
 /** Skills whose damage and size the server really changes by a card's bonuses. The rest ignore them. */
 const DAMAGE_MOD = new Set(["bolter", "claw", "slam", "pulse", "vortex", "sword", "bash", "servo"]);
-const AREA_MOD = new Set(["pulse", "vortex", "heal"]);
+const AREA_MOD = new Set(["slam", "pulse", "vortex", "heal"]);
 
 type Card = { skill: string; level: number; modIds?: Iterable<string>; modValues?: Iterable<number> };
 /** What a number means. "x": compared as a share of the old one. "%": in percent points. "n": counted. "yes": has it or not. */
@@ -87,8 +87,8 @@ function stats(card: Card, me: Me | null): Stats {
   switch (skill) {
     case "bolter": return { ...out, ...crits, damage: hit(), cooldown: wait(def.cooldown), chains: S.BOLTER_DEF.chainCount(level) };
     case "claw": return { ...out, ...crits, damage: hit(), cooldown: wait(def.cooldown), range: S.getClawRange(level), bleed: yes(S.clawInflictsBleed(level)) };
-    case "slam": return { ...out, ...crits, damage: hit(), cooldown: wait(def.cooldown), range: S.SLAM_DEF.range(level), area: S.getSlamHalfWidth(level), walls: yes(S.slamBypassesWalls(level)) };
-    case "pulse": return { ...out, ...crits, damage: S.pulseDamage(level) * more, cooldown: wait(S.pulseCooldown(level)), area: S.pulseRadius(level) * area, shocks: S.pulseShockChance(level) };
+    case "slam": return { ...out, ...crits, damage: hit(), cooldown: wait(def.cooldown), range: S.SLAM_DEF.range(level), area: S.getSlamHalfWidth(level) * area, walls: yes(S.slamBypassesWalls(level)) };
+    case "pulse": return { ...out, ...crits, damage: S.pulseDamage(level, "player", me?.attack) * more, cooldown: wait(S.pulseCooldown(level)), area: S.pulseRadius(level) * area, shocks: S.pulseShockChance(level) };
     case "shock": return { ...out, ...crits, damage: S.shockDamage(level), cooldown: wait(def.cooldown), range: S.shockRange(level), targets: S.shockTargets(level), chains: S.shockChains(level) };
     case "sword": return { ...out, ...crits, damage: hit(), cooldown: wait(SWORD.cooldown), range: SWORD.range(level), flies: yes(swordHasWave(level)), arc: swordHasWave(level) ? SWORD.waveRange(level) : 0 };
     case "bash": return { ...out, ...crits, damage: hit(), cooldown: wait(BASH.cooldown), range: BASH.range(level), reflect: BASH.reflect(level), runs: yes(bashCanCharge(level)), run: bashCanCharge(level) ? BASH.chargeRange(level) : 0 };

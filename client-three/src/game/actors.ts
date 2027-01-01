@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { framePicture, loadAtlas, type Atlas, type Frame } from "../render/atlas";
 import { InkSprite, type SpriteArt } from "../render/sprite";
 
-export type ActorType = "player" | "tyranid" | "orck" | "tau" | "mechanicus" | "caster" | "chaos" | "necron";
+export type ActorType = "player" | "tyranid" | "orck" | "tau" | "mechanicus" | "caster" | "chaos" | "necron" | "magos" | "overlord" | "bloodsworn";
 
 interface Figure {
   /** Feet below the server position, in world units. */
@@ -12,6 +12,8 @@ interface Figure {
   /** World units covered by one walk cycle, so feet do not slide. */
   stride: number;
   blood: [light: number, dark: number];
+  /** A map boss: drawn at its full size, moved by Bosses. */
+  boss?: boolean;
 }
 
 export const FIGURES: Record<ActorType, Figure> = {
@@ -23,6 +25,9 @@ export const FIGURES: Record<ActorType, Figure> = {
   chaos: { feetY: 34, tall: 94, stride: 61, blood: [0xd8302a, 0x5c0f14] },
   necron: { feetY: 34, tall: 88, stride: 38, blood: [0x7dff6a, 0x1f8a3a] },
   caster: { feetY: 34, tall: 92, stride: 42, blood: [0xf0596a, 0x8f1c3a] },
+  magos: { feetY: 36, tall: 160, stride: 65, blood: [0xff7a3a, 0x571018], boss: true },
+  overlord: { feetY: 34, tall: 180, stride: 73, blood: [0x7dff6a, 0x1f8a3a], boss: true },
+  bloodsworn: { feetY: 34, tall: 168, stride: 76, blood: [0xff4a2a, 0x6a0c14], boss: true },
 };
 
 /** Frames per second of the moves that play once. Walking follows the distance covered. */
@@ -30,8 +35,8 @@ const FPS: Record<string, number> = { halt: 14, shoot: 16, slash: 22, slam: 18, 
 type Move = "halt" | "shoot" | "slash" | "slam" | "cast" | "dash" | "attack" | "hit" | "die" | "kneel" | "rise" | "sword" | "bash";
 
 const atlases = new Map<ActorType, Atlas>();
-/** Moves on a second sheet: the player's with sword and shield. */
-const MORE: Partial<Record<ActorType, string>> = { player: "player_arms" };
+/** Moves on a second sheet: the player's with sword and shield, the world boss as a daemon. */
+const MORE: Partial<Record<ActorType, string>> = { player: "player_arms", bloodsworn: "bloodsworn_demon" };
 const more = new Map<ActorType, Atlas>();
 
 export async function loadActors(renderer: THREE.WebGLRenderer): Promise<void> {
@@ -95,6 +100,31 @@ export class Actor {
   private drag = 0;
   private lean = 0;
 
+  /** A boss's move: which drawing of it is the blow, how long until that one, and how many blows follow. */
+  private script: { anim: string; strike: number; windup: number; blows: number; every: number; at: number } | null = null;
+  /** A boss that changes its body: what the names of its drawings now begin with. */
+  form = "";
+  /** The drawings of a move in the present form, or the plain ones. */
+  private named(anim: string): string { return this.form && this.frames[`${this.form}${anim}_s`] ? this.form + anim : anim; }
+  has(anim: string): boolean { return !!this.frames[`${anim}_s`]; }
+  private count(anim: string): number { return this.frames[`${this.named(anim)}_s`]?.length ?? 1; }
+  perform(anim: string, strike: number, windup: number, blows = 1, every = 0): void {
+    if (this.dying < 0) this.script = { anim, strike, windup, blows, every, at: this.clock };
+  }
+  /** The drawing of the running script, or -1 once it is over. */
+  private scripted(): number {
+    const s = this.script!;
+    const t = this.clock - s.at;
+    if (t < s.windup) return Math.floor((t / s.windup) * s.strike);
+    const blow = Math.min(s.blows - 1, s.every ? Math.floor((t - s.windup) / s.every) : 0);
+    const since = t - s.windup - blow * s.every;
+    // Between two blows it only draws back by one drawing
+    if (blow < s.blows - 1) return since < s.every * 0.6 ? s.strike : s.strike - 1;
+    const frame = s.strike + Math.floor(since * 9);
+    return frame < this.count(s.anim) ? frame : -1;
+  }
+  private winceAt = 0;
+
   /** Runs behind a raised shield. */
   charging = false;
 
@@ -130,7 +160,7 @@ export class Actor {
     this.frames = extra ? { ...frames, ...extra.frames } : frames;
     this.sheets = [art, extra?.art].map((s) => s && { ...s, unit: s.unit! * this.scale }) as [SpriteArt, SpriteArt?];
     this.onMore = extra ? new Set(Object.keys(extra.frames)) : null;
-    this.sprite = new InkSprite(this.sheets[0], { shadow: true, line: elite ? 1.3 : 0.75 });
+    this.sprite = new InkSprite(this.sheets[0], { shadow: true, line: elite || this.figure.boss ? 1.3 : 0.75 });
     if (elite) this.sprite.u.uHaloSize.value = 1.8;
     this.x = this.tx = this.px = x;
     this.y = this.ty = this.py = y;
@@ -155,8 +185,9 @@ export class Actor {
 
   private readonly onMore: Set<string> | null;
   private pose(anim: string, frame: number): void {
-    const name = `${anim}_${DIRS[this.dir]}`;
-    const list = this.frames[name] ?? this.frames[`idle_${DIRS[this.dir]}`];
+    let name = `${this.named(anim)}_${DIRS[this.dir]}`;
+    if (!this.frames[name]) name = `${this.named("idle")}_${DIRS[this.dir]}`;
+    const list = this.frames[name];
     if (this.onMore) this.sprite.use(this.sheets[this.onMore.has(name) ? 1 : 0]!);
     this.sprite.show(list[Math.min(list.length - 1, Math.max(0, frame))]);
   }
@@ -164,6 +195,11 @@ export class Actor {
   /** Play a move once, from its first drawing. */
   act(move: Move): void {
     if (this.dying >= 0 || this.knocked) return;
+    if (this.figure.boss && move !== "die") {
+      // Too big to stagger at every shot
+      if (move !== "hit" || this.script || this.clock - this.winceAt < 1.6) return;
+      this.winceAt = this.clock;
+    }
     if ((this.move === "rise" || this.charging) && move === "hit") return;
     if (!this.frames[`${move}_s`] && this.frames.attack_s) move = "attack";
     if (move === "hit" && this.move && this.move !== "hit" && this.move !== "halt") return; // never cancels a swing
@@ -207,6 +243,7 @@ export class Actor {
 
   die(angle: number): void {
     this.dying = 0;
+    this.script = null;
     this.hp = 0;
     this.chipHold = 0.1;
     this.move = "die";
@@ -275,17 +312,23 @@ export class Actor {
     this.hit = Math.max(0, this.hit - art * 6);
     this.kickT = Math.max(0, this.kickT - art * 7);
 
-    const count = (anim: string) => this.frames[`${anim}_s`]?.length ?? 1;
-    if (this.charging && this.dying < 0) {
+    if (this.charging) this.script = null;
+    const scene = this.script ? this.scripted() : -1;
+    if (scene < 0) this.script = null;
+    const count = (anim: string) => this.count(anim);
+    if (this.script) {
+      this.move = null;
+      this.pose(this.script.anim, scene);
+    } else if (this.charging && this.dying < 0) {
       this.move = null;
       this.pose("charge", Math.floor(((this.stepAt * 0.62) % 1) * count("charge")));
     } else if (this.move) {
-      const frame = Math.floor((this.clock - this.moveAt) * FPS[this.move]);
+      const frame = Math.floor((this.clock - this.moveAt) * (this.figure.boss && this.move === "die" ? 6 : FPS[this.move]));
       if (frame >= count(this.move) && this.dying < 0) this.move = null;
       else if ((this.move === "shoot" || this.move === "halt") && this.moving) this.move = null; // the running version takes over
       else this.pose(this.move, frame);
     }
-    if (!this.move && !this.charging) {
+    if (!this.move && !this.charging && !this.script) {
       const walk = this.clock < this.aimUntil && this.frames.strafe_s ? "strafe" : "walk";
       if (this.knocked) this.pose("knocked", Math.floor(this.clock * 6) % count("knocked"));
       else if (this.moving) this.pose(walk, Math.floor((this.stepAt % 1) * count(walk)));
@@ -296,7 +339,7 @@ export class Actor {
     let ox = this.hitX * this.hit + Math.cos(this.kickAngle) * kick * this.kickPower;
     let oy = this.hitY * this.hit + Math.sin(this.kickAngle) * kick * this.kickPower * 0.62;
     if (this.dying >= 0) {
-      this.dying += art / 1.15;
+      this.dying += art / (this.figure.boss ? 2.6 : 1.15);
       const out = 1 - (1 - Math.min(1, this.dying * 1.8)) ** 3;
       ox = this.hitX * 2.2 * out;
       oy = this.hitY * 1.6 * out;
@@ -308,7 +351,7 @@ export class Actor {
     u.uFlip.value = this.flip ? -1 : 1; // drawings face left
     u.uFlash.value = this.flash > 0.45 ? 1 : 0;
     u.uFrost.value = now < this.shockedUntil ? 1 : 0;
-    const alpha = this.move === "rise" ? 1 : now < this.invincibleUntil ? 0.5 : this.covers ? 0.5 : 1;
+    const alpha = this.move === "rise" ? 1 : this.figure.boss ? (this.covers ? 0.65 : 1) : now < this.invincibleUntil || this.covers ? 0.5 : 1;
     u.uAlpha.value += (alpha - u.uAlpha.value) * Math.min(1, dt * 12);
     this.sprite.place(this.x + ox, this.feetY + oy);
   }

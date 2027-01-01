@@ -9,7 +9,7 @@ import { SUBJECTS } from "./cardmodels.js";
 const YAW = { s: -0.12, sw: -0.8, w: -1.42, nw: -2.3, n: Math.PI - 0.12 };
 
 /** These play once, so t runs from 0 to 1; the others loop. */
-const ONCE = /^(die|shoot|slash|slam|cast|attack|hit|dash|sword|bash|halt|open|kneel|rise|(form|shatter|bless)_(back|front))$/;
+const ONCE = /^(?:blade_|demon_)?(die|enter|shoot|slash|slam|cast|attack|hit|dash|sword|bash|halt|open|kneel|rise|pulse|phase|shock|servo|(form|shatter|bless)_(back|front))$/;
 
 const built = {};
 /** One frame, as base64 of colour then surface pixels. */

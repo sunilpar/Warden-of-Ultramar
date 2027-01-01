@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import { PHONE } from "../device";
 import { look } from "../look";
-import { loadAtlas } from "./atlas";
-import { COMMON, LAYER, shared } from "./glsl";
+import { loadAtlas, type Frame } from "./atlas";
+import { LAYER, shared } from "./glsl";
 import { loadTexture, type GameMap, type MapBase, type MapId, type PropLight } from "./map";
+import { edenLive, edenPaint } from "./eden";
+import { FEET, TOOLS } from "./landTools";
 import { InkSprite } from "./sprite";
 
 /** A map made by tools/build-maps.mjs. */
@@ -18,15 +20,12 @@ export interface LandJson {
   walk: string[];
   /** Blackstone Breach: the "green" zone is Necron stone, and its lava burns green. */
   invasion?: boolean;
+  /** Macragge: grass, marble, water and blue sky (eden.ts) in place of ash and lava. */
+  eden?: boolean;
   props: (string | number)[][];
-  zones: { x: number; y: number; width: number; height: number; enemies?: string[] }[];
+  zones: { x: number; y: number; width: number; height: number; enemies?: string[]; portal?: boolean }[];
 }
 
-/**
- * The server moves the middle of a body; feet are drawn this much lower. The
- * whole land is drawn lower by the same amount, so feet stop at the edges.
- */
-const FEET = 34;
 
 export function landData(j: LandJson): MapBase {
   return {
@@ -34,59 +33,6 @@ export function landData(j: LandJson): MapBase {
     collisionGrid: Uint8Array.from(j.walk.join(""), Number), spawnPoint: j.spawn, exitPoint: j.exit,
   };
 }
-
-/** Noise and distances shared by the painted ground and the live lava. */
-const TOOLS = /* glsl */ `
-${COMMON}
-uniform sampler2D uField;
-uniform sampler2D uGrain;
-uniform vec2 uLand;
-uniform float uTomb;
-varying vec2 vWorld;
-
-const float CLIFF = 44.0;
-const float PIT = 17.0;
-
-// The same soft noise as in COMMON, but read from a texture: this shader uses it so
-// often that computing it made the first compile take half a minute.
-float soft(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  return textureLod(uGrain, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0, 0.0).r;
-}
-
-// Distances in world units, negative inside: rock, lava, green
-vec3 field(vec2 q) {
-  vec3 f = textureLod(uField, vec2(clamp(q.x / uLand.x, 0.001, 0.999) * 0.5, 1.0 - clamp(q.y / uLand.y, 0.001, 0.999)), 0.0).rgb * 255.0 - 128.0;
-  return f * vec3(1.0, 1.0, 1.667);
-}
-float pathAt(vec2 q) { return textureLod(uField, vec2(0.5 + clamp(q.x / uLand.x, 0.001, 0.999) * 0.5, 1.0 - clamp(q.y / uLand.y, 0.001, 0.999)), 0.0).r * 255.0 - 128.0; }
-
-vec2 cellAt(vec2 g) { return textureLod(uGrain, (g + 0.5) / 256.0, 0.0).rg; }
-// Cells: distance to the border, distance to the centre, random id
-vec3 cells(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  float a = 9.0, b = 9.0, id = 0.0;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    vec2 g = vec2(float(x), float(y));
-    vec2 c = cellAt(i + g);
-    float d = length(g + 0.15 + c * 0.7 - f);
-    if (d < a) { b = a; a = d; id = c.x; } else if (d < b) b = d;
-  }
-  return vec3(b - a, a, id);
-}
-// Fire colours turn green where the Necrons are
-vec3 gauss(vec3 c, float k) { return mix(c, vec3(c.g * 0.5 + c.b * 0.3, c.r * 0.84 + c.g * 0.1, c.g * 0.56 + c.r * 0.12 + c.b * 0.2), k); }
-float stepAt(float edge, float v, float aa) { return smoothstep(edge - aa, edge + aa, v); }
-// Pen strokes like strokes() in COMMON, worked out once: x distance, y pressure, z softness
-vec3 penRows(vec2 p, float spacing) {
-  float along = (p.x + p.y) * 0.7071;
-  float across = ((p.x - p.y) * 0.7071 + (soft(p * 0.09) - 0.5) * spacing * 0.9) / spacing;
-  return vec3(abs(fract(across) - 0.5) * 2.0, 0.55 + 0.75 * soft(vec2(along / (spacing * 5.0), floor(across) * 7.3)), fwidth(across) * 2.0);
-}
-float pen(float amount, vec3 r) { return 1.0 - smoothstep(amount * r.y - r.z, amount * r.y + r.z, r.x); }
-// A pen line where v crosses zero
-float penAt(float v, float w, float aa) { return 1.0 - smoothstep(w - aa, w + aa, abs(v)); }
-`;
 
 /**
  * Paints the ground once, while the map loads. Alpha holds what still moves:
@@ -417,11 +363,12 @@ const RIM = 2;
 const LAMPS: Record<string, [color: number, radius: number, up: number]> = {
   fire: [0xff8a2a, 230, 24], brazier: [0xff8a2a, 190, 44], vent: [0xff5a1a, 130, 14], obelisk: [0xa8ff3a, 190, 60], mushroom: [0x9bff4a, 105, 30],
   pylon: [0x4dff7a, 170, 50], tomb: [0x4dff7a, 95, 36], shard: [0x4dff7a, 85, 24], skullpile: [0xff9a3a, 90, 24], beacon: [0x8bf05a, 90, 32], monolith: [0x4dff7a, 420, 40], shrine: [0xff7a2a, 360, 70],
+  portal: [0xff3a2a, 430, 90], ruin: [0xff9a3a, 200, 40],
 };
 /** Low plants never hide anybody and need no shadow. */
-const FLAT = new Set(["grass", "fern", "ribs"]);
-/** Drawn on their own sheet: `big` instead of `props`. */
-const BIG = new Set(["ship", "monolith", "shrine"]);
+const FLAT = new Set(["grass", "fern", "ribs", "flowers", "lily"]);
+/** These move: all their drawings in a loop, this many a second. */
+const MOVING: Record<string, number> = { portal: 9 };
 
 /** 256 x 256 random values that repeat, the same ones every time. */
 let seed = 7;
@@ -438,6 +385,7 @@ export class LandView implements GameMap {
   readonly embers: { x: number; y: number; green: boolean }[] = [];
   private props: { sprite: InkSprite; x: number; y: number; w: number; h: number; flat: boolean }[] = [];
 
+  private moving: { sprite: InkSprite; frames: Frame[]; fps: number; at: number }[] = [];
   private pieces: { mesh: THREE.Mesh; target: THREE.WebGLRenderTarget; x: number; y: number; w: number; h: number }[] = [];
   private paint!: THREE.ShaderMaterial;
   private paintedWith = "";
@@ -480,11 +428,11 @@ export class LandView implements GameMap {
 
   static async load(id: MapId, json: LandJson, data: MapBase): Promise<LandView> {
     const view = new LandView(id, data);
-    const [field, props, big] = await Promise.all([loadTexture(`/ink/${json.id}.field.png`), loadAtlas("props"), loadAtlas("big")]);
+    const [field, ...sheets] = await Promise.all([loadTexture(`/ink/${json.id}.field.png`), ...["props", "big", ...(json.eden ? ["eden", "rome", "portal"] : [])].map(loadAtlas)]);
     const { widthPx: W, heightPx: H, cols, rows, tileSize: T } = data;
     const uniforms = { ...shared, uField: { value: field }, uGrain: { value: grain }, uLand: { value: new THREE.Vector2(W, H) }, uTomb: { value: json.invasion ? 1 : 0 } };
     const vertexShader = "varying vec2 vWorld; varying vec2 vUv; void main() { vUv = uv; vWorld = position.xy; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }";
-    view.paint = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader: paintShader, depthTest: false, depthWrite: false });
+    view.paint = new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader: json.eden ? edenPaint : paintShader, depthTest: false, depthWrite: false });
     for (let y = 0; y < H; y += PIECE)
       for (let x = 0; x < W; x += PIECE) {
         const [w, h] = [Math.min(PIECE, W - x), Math.min(PIECE, H - y)];
@@ -492,14 +440,14 @@ export class LandView implements GameMap {
         const geometry = new THREE.PlaneGeometry(w, h).translate(x + w / 2, -y - h / 2, 0);
         const uv = geometry.attributes.uv;
         for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) * w * DENSITY + RIM) / target.width, (uv.getY(i) * h * DENSITY + RIM) / target.height);
-        const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms: { ...uniforms, uPainted: { value: target.texture } }, vertexShader, fragmentShader: liveShader, depthTest: false, depthWrite: false }));
+        const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({ uniforms: { ...uniforms, uPainted: { value: target.texture } }, vertexShader, fragmentShader: json.eden ? edenLive : liveShader, depthTest: false, depthWrite: false }));
         mesh.renderOrder = LAYER.ground;
         view.group.add(mesh);
         view.pieces.push({ mesh, target, x, y, w, h });
       }
 
     for (const [kind, v, x, y, flip] of json.props as [string, number, number, number, number][]) {
-      const sheet = BIG.has(kind) ? big : props;
+      const sheet = sheets.find((s) => s.frames[kind])!;
       const frame = sheet.frames[kind][v];
       const flat = FLAT.has(kind);
       const sprite = new InkSprite(sheet.art, { shadow: !flat, line: 0.8 });
@@ -510,10 +458,12 @@ export class LandView implements GameMap {
       sprite.addTo(view.group);
       const unit = sheet.art.unit!;
       view.props.push({ sprite, x, y: y + FEET, w: frame[2] * unit, h: frame[5] * unit, flat });
+      if (MOVING[kind]) view.moving.push({ sprite, frames: sheet.frames[kind], fps: MOVING[kind], at: x * 0.01 });
       const lamp = LAMPS[kind];
       if (lamp) view.lights.push({ x, y: y + FEET - lamp[2], radius: lamp[1], color: new THREE.Color(lamp[0]) });
     }
 
+    if (json.eden) return view; // water gives no light
     // Lava lights what stands near it: one lamp every few cells
     const img = field.image as CanvasImageSource & { width: number; height: number };
     const canvas = document.createElement("canvas");
@@ -536,6 +486,7 @@ export class LandView implements GameMap {
 
   /** Hide props out of view and fade the ones that cover somebody. */
   update(view: { x: number; y: number; w: number; h: number }, actors: { x: number; feetY: number }[], dt: number): void {
+    this.turn(dt);
     for (const p of this.props) {
       const on = p.x + p.w > view.x && p.x - p.w < view.x + view.w && p.y > view.y - 40 && p.y - p.h * 1.2 < view.y + view.h;
       p.sprite.visible = on;
@@ -543,6 +494,14 @@ export class LandView implements GameMap {
       const hides = actors.some((o) => o.feetY < p.y && o.feetY > p.y - p.h * 0.85 && Math.abs(o.x - p.x) < p.w * 0.42);
       const a = p.sprite.u.uAlpha;
       a.value += ((hides ? 0.45 : 1) - a.value) * Math.min(1, dt * 8);
+    }
+  }
+
+  /** Portals turn. */
+  private turn(dt: number): void {
+    for (const m of this.moving) {
+      m.at += dt * m.fps;
+      if (m.sprite.mesh.visible) m.sprite.show(m.frames[Math.floor(m.at) % m.frames.length]);
     }
   }
 

@@ -5,7 +5,7 @@ import { BLEND, COMMON, LAYER, shared } from "../render/glsl";
 import type { Actor } from "./actors";
 import type { World } from "./world";
 
-/** Skulls fly in for the player who calls them; splinters always hang around a necron. */
+/** Skulls fly in for the player who calls them; splinters always hang around a necron that has the laser. */
 const KINDS = {
   skull: { light: 0xff6a3a, dark: 0xd8281a, size: 0.82 },
   splinter: { light: 0x7dff6a, dark: 0x16a03c, size: 0.56 },
@@ -146,7 +146,7 @@ export class Servos {
 
   sync(state: any): void {
     for (const s of this.swarms.values()) s.seen = false;
-    for (const [id, a] of this.world.enemies) if (a.type === "necron") this.swarm(id, a, "splinter", IDLE).seen = true;
+    for (const [id, a] of this.world.enemies) if (a.state?.servo) this.swarm(id, a, "splinter", IDLE).seen = true;
     state.servos?.forEach((v: any, id: string) => {
       const enemy = v.faction === "enemy";
       const a = (enemy ? this.world.enemies : this.world.players).get(id);

@@ -1,3 +1,5 @@
+import { WORLD_BOSS } from "@server/config/bosses";
+import { ENEMY_STATS } from "@server/config/enemyStats";
 import { look, LOOK_DEFAULTS, saveLook, type Look } from "../look";
 import { icon } from "./icons";
 import { cardElement, cardKey, cardText, deal, keyCap, nameOf, type CardHands } from "./cards";
@@ -198,10 +200,36 @@ export class Character {
 const EFFECT: Record<string, string> = {
   damage_mult: "damage", crit_rate: "crit rate", crit_damage: "crit damage", move_speed_mult: "move speed", max_health_mult: "max health",
   defence: "defence", cooldown_reduction: "cooldown reduction", rarity_bias: "better rarity", drop_rate_mult: "drop rate",
+  xp_mult: "XP from kills",
 };
-const amount = (effect: string, v: number) => (effect === "rarity_bias" ? `+${v.toFixed(0)}` : `+${Math.round(v * 100)}%`);
+/** Mods that need more than "+20% of something". */
+const SAYS: Record<string, (v: number, pct: string) => string> = {
+  rarity_bias: (v) => `You: +${v.toFixed(0)} better rarity`,
+  kill_heal: (_, pct) => `You: each kill heals ${pct} of your health`,
+  elite_rate: (_, pct) => `Elites: ${pct} fewer kills until the next`,
+  chest_count: (v) => `Map: ${v} more chest${v === 1 ? "" : "s"}`,
+  boss_count: (v) => `Next map: ${v} boss${v === 1 ? "" : "es"}`,
+  world_boss: () => `Next map: world boss ${ENEMY_STATS[WORLD_BOSS].title}`,
+  enemy_count: (_, pct) => `Enemies: ${pct} more of them`,
+  enemy_regen: (_, pct) => `Enemies: heal ${pct} of their health a second`,
+  enemy_shield: (_, pct) => `Enemies: extra shield, ${pct} of their health`,
+  elite_health: (_, pct) => `Elites and bosses: +${pct} max health`,
+};
+function modText(who: string, effect: string, v: number): string {
+  // The small ones need their decimal
+  const pct = `${v < 0.05 ? Math.round(v * 1000) / 10 : Math.round(v * 100)}%`;
+  return SAYS[effect]?.(v, pct) ?? `${who}: +${pct} ${EFFECT[effect] ?? effect}`;
+}
 
 /** Everything that opens over the game: exit choice, death, co-op, load out, style. */
+/** The way into the shop, with its sign. */
+function shopSign(run: () => void): HTMLElement {
+  const b = button("", "shop-sign", run);
+  b.ariaLabel = "Shop";
+  b.append(icon("shop"), h("span", "", h("strong", "", "Shop"), h("small", "", "Sell cards, buy better ones")));
+  return b;
+}
+
 export class Dialogs {
   readonly el = h("div", "modal");
   private kind = "";
@@ -221,7 +249,7 @@ export class Dialogs {
     this.el.replaceChildren(...children);
   }
 
-  offers(msg: any, pick: (index: number) => void): void {
+  offers(msg: any, pick: (index: number) => void, shop?: () => void): void {
     const choose = (i: number) => { this.close(); pick(i); };
     this.show("offers",
       h("h2", "", "Choose the next map"),
@@ -229,14 +257,23 @@ export class Dialogs {
         const b = button("", "choice", () => choose(o.index));
         b.append(
           h("strong", "", `${o.goodName} and ${o.badName}`),
-          h("span", "good", `You: ${amount(o.goodEffect, o.goodValue)} ${EFFECT[o.goodEffect] ?? o.goodEffect}`),
-          h("span", "bad", `Enemies: ${amount(o.badEffect, o.badValue)} ${EFFECT[o.badEffect] ?? o.badEffect}`),
+          h("span", "good", modText("You", o.goodEffect, o.goodValue)),
+          h("span", "bad", modText("Enemies", o.badEffect, o.badValue)),
           h("small", "", `Lasts ${o.durationMaps} map${o.durationMaps === 1 ? "" : "s"}`),
         );
         return b;
       })),
+      ...(shop ? [shopSign(shop)] : []),
       h("div", "actions", button("No changes, just go", "btn", () => choose(-1)), button("Stay here", "btn quiet", () => this.close())),
     );
+  }
+
+  /** Asks first: a run cannot be taken up again. */
+  leave(friends: boolean, go: () => void): void {
+    this.show("leave",
+      h("h2", "", "Leave the run?"),
+      h("p", "", `Your level and your cards are lost. ${friends ? "Your friends fight on without you." : "The fight goes on while you read this."}`),
+      h("div", "actions", button("Keep playing", "btn", () => this.close()), button("Back to the lobby", "btn quiet", () => { this.close(); go(); })));
   }
 
   death(back: () => void): void {

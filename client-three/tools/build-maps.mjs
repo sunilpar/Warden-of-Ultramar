@@ -7,6 +7,8 @@
  *     start, exit, enemy zones and props;
  *   - public/ink/<id>.field.png, how far each point is from rock, lava, green
  *     and path. The ground shader paints the land from it at any resolution.
+ * Macragge uses the same shapes for other things: lava is its water, green its
+ * marble squares. Two more say where Chaos spoils the land and where the Orcks live.
  */
 import { writeFileSync } from "node:fs";
 import sharp from "sharp";
@@ -50,6 +52,21 @@ const LAND = {
     rock: [[1350, 260, 260, 110], [2150, 2820, 260, 120], [1500, 1700, 90, 70], [3700, 2700, 300, 140], [2950, 1700, 130, 90], [3750, 1300, 110, 80], [700, 2550, 200, 160], [4650, 800, 170, 160]],
     shrine: [1020, 1560], monolith: [3820, 620],
   },
+  // Green hills and white cities. A causeway over the lagoon leads to the arena of the world boss in the
+  // north-east; the Orcks sit behind a palisade with one gate in the south-east
+  macragge: {
+    name: "Macragge", seed: 71, eden: true, spawn: [440, 2420], exit: [4620, 760],
+    path: [[440, 2420], [900, 2330], [1350, 1950], [1900, 1720], [2560, 1760], [2960, 1660], [3040, 1460], [3190, 1210], [3400, 1030], [4048, 912], [4620, 790]],
+    side: [[[1900, 1720], [1660, 1180], [1400, 850], [2050, 740], [2720, 790], [2900, 1100], [2560, 1760]], [[1350, 1950], [1900, 2200], [2260, 2500], [2760, 2720], [3400, 2780], [3950, 2760], [3950, 2540], [3950, 2250]], [[900, 2330], [640, 1750], [800, 1150], [1400, 850]], [[2560, 1760], [2620, 2200], [2760, 2720]]],
+    green: [[2030, 1660, 520, 270], [4080, 900, 560, 400], [2060, 640, 330, 190], [720, 1330, 260, 230], [2640, 2080, 200, 190], [1100, 2180, 210, 130]],
+    lava: [[1330, 2650, 330, 190], [1230, 1420, 170, 190], [330, 1150, 230, 420], [2420, 1180, 230, 190], [3250, 1900, 260, 130], [1800, 2640, 190, 130], [4720, 1830, 210, 170]],
+    river: [[[1230, 1420], [1000, 1700], [960, 2000], [1330, 2650]], [[2420, 1180], [2300, 900], [2380, 500], [2340, 100]], [[3250, 1900], [3000, 1950], [2980, 2300], [3300, 2500]]],
+    rock: [[1000, 560, 190, 130], [1750, 400, 170, 90], [3050, 520, 170, 190], [2250, 1420, 0, 0], [1650, 2450, 120, 80], [700, 2780, 260, 110], [2300, 2860, 220, 90], [3250, 2420, 110, 80], [4750, 2350, 130, 300], [1560, 1500, 90, 70], [420, 1900, 120, 110]].filter((o) => o[2]),
+    arena: [4080, 900, 700, 490], altar: [4048, 912], approach: [[2900, 1560], [3040, 1460], [3190, 1210], [3290, 1120]],
+    fort: [3950, 2180, 560, 370], portals: [[1380, 590], [2720, 540], [2330, 2260]],
+    // [kind, drawing, x, y]
+    sights: [["arch", 0, 3000, 1560], ["temple", 0, 2060, 1400], ["temple", 1, 2040, 530], ["temple", 1, 560, 1400], ["colossus", 0, 2330, 1560], ["ruin", 0, 1130, 2120], ["ruin", 1, 2420, 2010], ["ruin", 2, 1000, 1000], ["ruin", 1, 820, 2600], ["ruin", 0, 2810, 2030], ["ruin", 2, 1620, 2050], ["ruin", 0, 3080, 850], ["colossus", 1, 3560, 690]],
+  },
 };
 /** The gunship lands this far up and left of where players come out of it, or get back in. */
 const SHIP = [-34, -92];
@@ -78,6 +95,7 @@ function toLine(x, y, pts) {
 async function build(id, L) {
   const s = L.seed;
   const lines = [L.path, ...L.side];
+  const E = L.eden;
   // Shapes are worked out once per field texel, then looked up
   const [fw, fh] = [W / STEP, H / STEP];
   const grid = (f) => {
@@ -87,17 +105,22 @@ async function build(id, L) {
   };
   const path = grid((x, y) => Math.min(...lines.map((l) => toLine(x, y, l))));
   // Room for the ships and the landmarks: { where, radius }
-  const sites = [[L.spawn[0] + SHIP[0], L.spawn[1] + SHIP[1] - 20, 230], [L.exit[0] + SHIP[0], L.exit[1] + SHIP[1] - 20, 230], ...(L.invasion ? [[...L.shrine, 250], [...L.monolith, 300]] : [])];
+  const sites = [[L.spawn[0] + SHIP[0], L.spawn[1] + SHIP[1] - 20, 230], [L.exit[0] + SHIP[0], L.exit[1] + SHIP[1] - 20, 230], ...(L.invasion ? [[...L.shrine, 250], [...L.monolith, 300]] : []), ...(E ? [[...L.altar, 330], ...L.portals.map(([a, b]) => [a, b + 40, 210]), ...L.sights.map(([k, , a, b]) => [a, b - 20, k === "ruin" ? 140 : 180])] : [])];
   // > 0 on or beside a path
-  const clear = (x, y) => Math.max(78 - path(x, y), ...sites.map(([a, b, r]) => r - Math.hypot(x - a, (y - b) * 1.25))) + (noise(x / 60 + s, y / 60) - 0.5) * 24;
-  const lava = grid((x, y) => Math.max(clear(x, y), Math.min(...L.lava.map((o) => oval(x, y, o)), ...L.river.map((r) => toLine(x, y, r) - 62)) + wave(x, y, s)));
+  const clear = (x, y) => Math.max(78 - path(x, y), ...(E ? [-oval(x, y, L.arena), 75 - oval(x, y, L.fort)] : []), ...sites.map(([a, b, r]) => r - Math.hypot(x - a, (y - b) * 1.25))) + (noise(x / 60 + s, y / 60) - 0.5) * 24;
+  const lava = grid((x, y) => Math.max(clear(x, y), Math.min(...L.lava.map((o) => oval(x, y, o)), ...L.river.map((r) => toLine(x, y, r) - 62), ...(E ? [toLine(x, y, L.approach) - 250] : [])) + wave(x, y, s)));
   const rock = grid((x, y) => {
     const edge = Math.min(x, W - x, y - 20, H - y) - 130;
-    return Math.max(clear(x, y), Math.min(edge, ...L.rock.map((o) => oval(x, y, o))) + wave(x, y, s + 40) * 0.9);
+    // Cliffs close the arena in
+    const ring = E ? [Math.abs(oval(x, y, L.arena) - 95) - 85] : [];
+    return Math.max(clear(x, y), Math.min(edge, ...ring, ...L.rock.map((o) => oval(x, y, o))) + wave(x, y, s + 40) * 0.9);
   });
   const green = grid((x, y) => Math.min(...L.green.map((o) => oval(x, y, o))) + wave(x, y, s + 80) * 1.2);
 
-  // Distance fields for the shader: left half rock, lava, green; right half path
+  const blight = E && grid((x, y) => Math.min(Math.hypot(x - L.altar[0], y - L.altar[1]) - 330, ...L.portals.map(([a, b]) => Math.hypot(x - a, (y - b - 50) * 1.2) - 300)) + wave(x, y, s + 120) * 1.5);
+  const camp = E && grid((x, y) => oval(x, y, L.fort) - 20 + wave(x, y, s + 160) * 0.8);
+
+  // Distance fields for the shader: left half rock, lava, green; right half path, and on Macragge blight and camp
   const field = Buffer.alloc(fw * 2 * fh * 3);
   const enc = (d, k) => Math.max(0, Math.min(255, Math.round(128 + d * k)));
   for (let j = 0; j < fh; j++)
@@ -106,6 +129,7 @@ async function build(id, L) {
       const o = (j * fw * 2 + i) * 3;
       field.set([enc(rock(x, y), 1), enc(lava(x, y), 1), enc(green(x, y), 0.6)], o);
       field[o + fw * 3] = enc(path(x, y) - 50, 1);
+      if (E) { field[o + fw * 3 + 1] = enc(blight(x, y), 0.6); field[o + fw * 3 + 2] = enc(camp(x, y), 1); }
     }
   await sharp(field, { raw: { width: fw * 2, height: fh, channels: 3 } }).png().toFile(new URL(`../public/ink/${id}.field.png`, import.meta.url).pathname.replace(/^\/(\w:)/, "$1").replaceAll("%20", " "));
 
@@ -122,6 +146,7 @@ async function build(id, L) {
   // Things standing around. `solid` = radius that blocks walking and shots.
   let seed = s * 7919;
   const rand = (a = 0, b = 1) => { seed = (seed * 1664525 + 1013904223) % 4294967296; return a + (seed / 4294967296) * (b - a); };
+  const pick = (n) => Math.floor(rand(0, n));
   const things = [];
   const open = (x, y, room) => rock(x, y) > room && rock(x, y + CLIFF) > room && lava(x, y) > room;
   const put = (kind, v, x, y, solid = 0, flip = rand() < 0.5) => {
@@ -152,6 +177,39 @@ async function build(id, L) {
     put("monolith", 0, ...L.monolith, 118, false);
     for (const k of [-1, 1]) { block(L.monolith[0] + k * 70, L.monolith[1] + 20, 56); put("pylon", 0, snap(L.monolith[0] + k * 200), snap(L.monolith[1] + 90), 22); put("brazier", 0, snap(L.shrine[0] + k * 170), snap(L.shrine[1] + 60), 18); put("banner", 0, snap(L.shrine[0] + k * 215), snap(L.shrine[1] - 20), 14); }
   }
+  const inside = (x, y, o, k = 1) => Math.hypot((x - o[0]) / o[2], (y - o[1]) / o[3]) < k;
+  const gate = E && [L.fort[0], L.fort[1] + L.fort[3]];
+  if (E) {
+    // What a large thing covers: [dx, dy, radius]
+    const FOOT = { temple: [[-130, -20, 46], [-70, -20, 52], [0, -20, 52], [70, -20, 52], [130, -20, 46]], arch: [[-104, -6, 34], [104, -6, 34]], colossus: [[-30, -10, 46], [30, -10, 46]], ruin: [[-80, -16, 42], [-30, -20, 44], [30, -20, 44], [80, -16, 42]], portal: [[-112, -4, 38], [-56, -16, 34], [0, -18, 34], [56, -16, 34], [112, -4, 38]], gate: [[-122, 0, 42], [122, 0, 42]] };
+    const big = (kind, v, x, y) => { put(kind, v, x, y, 0, false); for (const [dx, dy, r] of FOOT[kind]) block(x + dx, y + dy, r); };
+    for (const [kind, v, x, y] of L.sights) big(kind, v, x, y);
+    for (const [x, y] of L.portals) { big("portal", 0, x, y); for (const k of [-1, 1]) { put("banner", 0, snap(x + k * 205), snap(y + 30), 14); put("skullpile", 0, snap(x + k * 165), snap(y + 90), 20); } }
+    // Stakes all round the stronghold, but for the gate
+    big("gate", 0, ...gate);
+    const [fx, fy, fa, fb] = L.fort;
+    let at = null;
+    for (let a = 0; a < 6.29; a += 0.002) {
+      const [x, y] = [fx + Math.sin(a) * fa, fy + Math.cos(a) * fb];
+      if (Math.abs(x - gate[0]) < 158 && y > fy) { at = null; continue; }
+      if (at && Math.hypot(x - at[0], y - at[1]) < 42) continue;
+      at = [x, y];
+      put("palisade", things.length % 3, x, y, 32);
+    }
+    for (const [dx, dy, k, v, r] of [[-400, -60, "hut", 0, 56], [-190, -240, "hut", 0, 56], [205, -240, "hut", 0, 56], [405, -50, "hut", 0, 56], [0, -40, "fire", 0, 18], [-120, 60, "totem", 0, 18], [120, 60, "totem", 1, 18], [-330, 130, "crate", 0, 18], [330, 140, "barrel", 0, 16], [290, 160, "barrel", 1, 16], [-250, 190, "barricade", 0, 32], [255, 215, "barricade", 1, 32], [0, -270, "totem", 1, 18]]) put(k, v, snap(fx + dx), snap(fy + dy), r, false);
+    for (const k of [-1, 1]) put("totem", k > 0 ? 1 : 0, snap(gate[0] + k * 210), snap(gate[1] + 84), 18, false);
+    // Columns line the causeway and stand round the arena, some of them broken
+    let walked = 0;
+    const way = L.approach;
+    for (let i = 0; i + 1 < way.length; i++) {
+      const [[ax, ay], [bx, by]] = [way[i], way[i + 1]];
+      const len = Math.hypot(bx - ax, by - ay);
+      for (; walked < len; walked += 104) for (const k of [-1, 1]) { const t = walked / len; const [x, y] = [ax + (bx - ax) * t - ((by - ay) / len) * k * 92, ay + (by - ay) * t + ((bx - ax) / len) * k * 92]; if (Math.hypot(x - L.sights[0][2], y - L.sights[0][3]) > 190 && far(x, y, 60)) put("column", rand() < 0.6 ? 0 : 1, x, y, 15); }
+      walked -= len;
+    }
+    for (let i = 0; i < 20; i++) { const a = (i / 20) * 6.283 + 0.08; const [x, y] = [L.arena[0] + Math.cos(a) * L.arena[2] * 0.84, L.arena[1] + Math.sin(a) * L.arena[3] * 0.84]; if (path(x, y) > 92 && far(x, y, 60)) put(i % 5 === 2 ? "brazier" : "column", i % 5 === 2 ? 0 : pick(3), x, y, i % 5 === 2 ? 18 : 17); }
+    for (const [dx, dy] of [[-330, -40], [-190, -215], [190, -215], [330, 40], [-190, 225], [190, 225]]) put(dx % 20 ? "spikes" : "skullpile", 0, snap(L.altar[0] + dx), snap(L.altar[1] + dy), 22);
+  }
   if (L.camp) {
   // Orck camp: huts round a fire, totems, scrap walls
   const [cx, cy] = L.camp;
@@ -162,7 +220,6 @@ async function build(id, L) {
   }
   }
   const wild = (x, y) => green(x, y) < -30;
-  const pick = (n) => Math.floor(rand(0, n));
   // Usual thing: open ground beside a path, some way from everything else
   const strew = (n, kind, kinds, solid, room, off, gap, where) => scatter(n, (x, y) => where(x, y) && open(x, y, room) && path(x, y) > off && far(x, y, gap), (x, y) => put(kind, pick(kinds), snap(x), snap(y), solid));
   if (L.invasion) {
@@ -180,6 +237,26 @@ async function build(id, L) {
     strew(14, "boulder", 3, 22, 30, 80, 120, () => true);
     strew(6, "pillar", 2, 20, 30, 66, 160, () => true);
     strew(5, "ribs", 1, 0, 34, 0, 130, chaos);
+  } else if (E) {
+    const calm = (x, y) => !inside(x, y, L.arena, 1.1) && !inside(x, y, L.fort, 1.12);
+    const meadow = (x, y) => calm(x, y) && green(x, y) > 30 && blight(x, y) > 30;
+    const city = (x, y) => calm(x, y) && green(x, y) < 10;
+    strew(14, "column", 3, 17, 30, 62, 130, (x, y) => city(x, y) || (calm(x, y) && green(x, y) < 150));
+    strew(9, "statue", 3, 18, 34, 64, 230, (x, y) => calm(x, y) && green(x, y) < 120);
+    strew(13, "rubble", 3, 24, 34, 66, 140, (x, y) => calm(x, y) && (green(x, y) < 130 || blight(x, y) < 120));
+    strew(12, "urn", 2, 12, 24, 58, 120, (x, y) => calm(x, y) && green(x, y) < 60);
+    strew(6, "fire", 1, 16, 30, 62, 240, (x, y) => calm(x, y) && green(x, y) < 160);
+    strew(8, "spikes", 1, 30, 40, 66, 170, (x, y) => calm(x, y) && blight(x, y) < 160);
+    strew(5, "skullpile", 1, 22, 34, 66, 190, (x, y) => calm(x, y) && blight(x, y) < 120);
+    strew(7, "barricade", 2, 32, 40, 66, 200, (x, y) => calm(x, y) && x > 2900 && y > 1900);
+    strew(40, "cypress", 3, 16, 34, 74, 92, meadow);
+    strew(30, "olive", 3, 18, 40, 84, 125, meadow);
+    strew(12, "boulder", 3, 22, 30, 80, 150, meadow);
+    strew(5, "charred", 2, 14, 30, 66, 120, (x, y) => calm(x, y) && blight(x, y) < 90);
+    scatter(70, (x, y) => meadow(x, y) && open(x, y, 18) && path(x, y) > 52 && far(x, y, 62), (x, y) => put("flowers", pick(4), x, y));
+    scatter(30, (x, y) => meadow(x, y) && open(x, y, 20) && path(x, y) > 60 && far(x, y, 62), (x, y) => put("bush", pick(3), x, y));
+    scatter(130, (x, y) => calm(x, y) && green(x, y) > 10 && blight(x, y) > 0 && open(x, y, 8) && far(x, y, 30), (x, y) => put("grass", pick(3), x, y));
+    scatter(16, (x, y) => calm(x, y) && lava(x, y) < -24 && lava(x, y) > -110 && rock(x, y) > 40 && rock(x, y + CLIFF) > 40 && things.every(([, , a, b]) => Math.hypot(a - x, b - y) > 60), (x, y) => put("lily", pick(2), x, y));
   } else {
   scatter(20, (x, y) => wild(x, y) && open(x, y, 36) && path(x, y) > 80 && far(x, y, 120), (x, y) => put("mushroom", pick(3), snap(x), snap(y), 18));
   scatter(3, (x, y) => wild(x, y) && open(x, y, 60) && path(x, y) > 90 && far(x, y, 170), (x, y) => put("obelisk", 0, snap(x), snap(y), 22));
@@ -205,6 +282,19 @@ async function build(id, L) {
   while (queue.length) { const i = queue.pop(); for (const d of [1, -1, COLS, -COLS]) if (!walk[i + d] && !reach[i + d]) { reach[i + d] = 1; queue.push(i + d); } }
   if (!reach[cell(ex, ey)]) throw new Error(`${id}: exit cannot be reached`);
   for (let i = 0; i < walk.length; i++) if (!reach[i]) walk[i] = 1;
+  if (E) {
+    // One way in: with the gate shut nobody gets to the middle of the stronghold, nor round the causeway into the arena
+    for (const [what, door, room, reachY] of [["stronghold", gate, L.fort, 60], ["arena", [3330, 1080], L.arena, 170]]) {
+      const shut = Uint8Array.from(walk);
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (Math.abs((c + 0.5) * T - door[0]) < 150 && Math.abs((r + 0.5) * T - door[1]) < reachY) shut[r * COLS + c] = 1;
+      const seen = new Uint8Array(walk.length);
+      const todo = [cell(...L.spawn)];
+      while (todo.length) { const i = todo.pop(); for (const d of [1, -1, COLS, -COLS]) if (!shut[i + d] && !seen[i + d]) { seen[i + d] = 1; todo.push(i + d); } }
+      const mid = cell(room[0], room[1] + 100);
+      if (walk[mid]) throw new Error(`${id}: the middle of the ${what} is blocked`);
+      if (seen[mid]) throw new Error(`${id}: there is a second way into the ${what}`);
+    }
+  }
 
   // Enemy zones: free spots spread over the map. Green ones only raise orcks.
   const zones = [];
@@ -214,6 +304,16 @@ async function build(id, L) {
     zone(8, 270, (x, y) => Math.abs(green(x, y)) < 170, ["chaos", "necron"]);
     zone(10, 300, (x, y) => green(x, y) > 170, ["chaos"]);
     zone(10, 300, (x, y) => green(x, y) < -170, ["necron"]);
+  } else if (E) {
+    const at = (x, y, more) => zones.push({ name: `enemy spawn ${zones.length + 1}`, x: Math.round(x - 40), y: Math.round(y - 40), width: 80, height: 80, ...more });
+    for (const [x, y] of L.portals) at(x, y + 110, { enemies: ["chaos"], portal: true, plain: true });
+    const [fx, fy] = L.fort;
+    for (const [dx, dy] of [[-300, -130], [0, -165], [300, -130]]) at(fx + dx, fy + dy, { enemies: ["orck"], chest: true });
+    for (const [dx, dy] of [[-170, 130], [170, 130], [-420, 590], [330, 560]]) at(fx + dx, fy + dy, { enemies: ["orck"], plain: true });
+    const calm = (x, y) => !inside(x, y, L.arena, 1.3) && !inside(x, y, L.fort, 1.25) && toLine(x, y, L.approach) > 200;
+    zone(5, 300, (x, y) => calm(x, y) && Math.hypot(x - fx, y - fy) < 1500 && y > 1750, ["orck"]);
+    zone(7, 330, (x, y) => calm(x, y) && Math.hypot(x - fx, y - fy) > 1200, ["chaos"]);
+    zone(6, 330, calm, ["chaos", "orck"]);
   } else {
     zone(8, 200, wild, ["orck"]);
     zone(18, 330, (x, y) => green(x, y) > 60, ["tyranid", "tyranid", "tyranid", "mechanicus", "caster", "tau"]);
@@ -224,11 +324,13 @@ async function build(id, L) {
     id, name: L.name, tileSize: T, cols: COLS, rows: ROWS,
     spawn: { x: L.spawn[0], y: L.spawn[1] },
     exit: { x: snap(L.exit[0]) - 48, y: snap(L.exit[1]) - 10, width: 96, height: 90 },
-    ...(L.invasion ? { invasion: true } : {}), zones, walk: rows(walk), sight: rows(sight), props: things,
+    ...(L.invasion ? { invasion: true } : {}), ...(E ? { eden: true } : {}), zones, walk: rows(walk), sight: rows(sight), props: things,
   }, null, 1);
   for (const dir of ["../../client/src/maps/volcano/", "../../server/src/config/maps/volcano/"]) writeFileSync(new URL(`${id}.json`, new URL(dir, import.meta.url)), json);
   const free = reach.reduce((a, b) => a + b, 0) / reach.length;
   console.log(`${id}: ${zones.length} zones (${zones.filter((z) => z.enemies?.length === 1).length} of one kind), ${things.length} props, ${(free * 100).toFixed(0)}% walkable`);
 }
 
-for (const [id, land] of Object.entries(LAND)) await build(id, land);
+// `npm run maps -- macragge` builds only that one
+const only = process.argv.slice(2);
+for (const [id, land] of Object.entries(LAND)) if (!only.length || only.includes(id)) await build(id, land);

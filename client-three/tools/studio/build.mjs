@@ -15,7 +15,7 @@ import { openStudio } from "./browser.mjs";
 
 const SRC = new URL("../../art-src/", import.meta.url);
 const OUT = new URL("../../public/ink/", import.meta.url);
-const ALL = ["player", "player_arms", "orck", "tyranid", "tau", "mechanicus", "caster", "chaos", "necron", "props", "big", "chest", "spikes", "aegis", "servos"];
+const ALL = ["player", "player_arms", "orck", "tyranid", "tau", "mechanicus", "caster", "chaos", "necron", "props", "big", "chest", "spikes", "aegis", "servos", "magos", "overlord", "bloodsworn", "bloodsworn_demon", "vendor", "stages", "eden", "rome", "portal"];
 const args = process.argv.slice(2);
 const packOnly = args.includes("--pack");
 const names = args.filter((a) => !a.startsWith("-"));
@@ -36,11 +36,12 @@ function cut(px, w, b) {
 async function draw(name) {
   const studio = await openStudio();
   try {
-    const { view, dirs, anims } = await studio.info(name);
+    const { view, dirs, anims, share = {} } = await studio.info(name);
     const frames = [];
     const tags = [];
     for (const dir of dirs ?? [null])
       for (const [anim, n] of anims) {
+        if (share[anim]?.[dir]) continue;
         const from = frames.length;
         for (let i = 0; i < n; i++) {
           const raw = await studio.frame(name, dir, anim, i);
@@ -52,6 +53,8 @@ async function draw(name) {
         }
         tags.push({ name: dir ? `${anim}_${dir}` : anim, from, to: frames.length - 1 });
       }
+    // A direction without drawings of its own uses those of another
+    for (const [anim, list] of Object.entries(share)) for (const [dir, other] of Object.entries(list)) tags.push({ ...tags.find((t) => t.name === `${anim}_${other}`), name: `${anim}_${dir}` });
     mkdirSync(SRC, { recursive: true });
     writeFileSync(new URL(`${name}.aseprite`, SRC), writeAse(view.w, view.h, [{ name: "ink", visible: true }, { name: "surface", visible: false }], tags, frames));
     writeFileSync(new URL(`${name}.view.json`, SRC), JSON.stringify(view));

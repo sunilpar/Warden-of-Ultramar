@@ -1,4 +1,5 @@
 import frame from "@assets/HUDBL2.png";
+import { BOSSES, STAGE, type BossId } from "@server/config/bosses";
 import { healKillsToRecharge } from "@server/config/skillDefs";
 import { MAPS, type MapId } from "../render/map";
 import { cardKey, deal, keyCap, rarityColor, type Where } from "./cards";
@@ -43,10 +44,15 @@ export class Hud {
   private toasts = h("div", "toasts");
   private title = h("div", "title-card");
   private elite = h("div", "elite-card");
+  private note = h("div", "elite-note");
+  private boss = h("div", "boss-bar");
+  private bossHp = h("i", "fill-hp");
+  private bossLag = h("i", "fill-lag");
+  private bossShield = h("i");
   private root: HTMLElement;
   readonly minimap: Minimap;
 
-  constructor(parent: HTMLElement, onSlot: (i: number, e: PointerEvent) => void) {
+  constructor(parent: HTMLElement, onSlot: (i: number, e: PointerEvent) => void, onLeave: () => void) {
     const img = h("img", "hud-frame");
     img.src = frame;
     img.alt = "";
@@ -68,7 +74,12 @@ export class Hud {
       ...slots, img, this.hpText, this.shText,
       h("div", "xp", this.xp), this.lvl, this.points);
     this.minimap = new Minimap(parent);
-    parent.append(this.root, this.info, this.hunt, this.party, this.toasts, this.title, this.elite);
+    const leave = h("button", "corner to-lobby", icon("leave"));
+    leave.type = "button";
+    leave.title = leave.ariaLabel = "Back to the lobby";
+    // Not onclick: that never comes while another finger is down
+    leave.onpointerdown = (e) => { e.stopPropagation(); if (e.button === 0) onLeave(); };
+    parent.append(leave, this.root, this.info, this.hunt, this.party, this.toasts, this.title, this.elite, this.note, this.boss);
   }
 
   update(me: any, state: any, players: Iterable<{ id: string; p: any }>, localId: string, mapId: string): void {
@@ -85,18 +96,34 @@ export class Hud {
     // What to do next: thin them out, kill the elite, get to the ship
     const need = state.eliteKillsNeeded ?? 0;
     const kills = Math.min(need, state.eliteKills ?? 0);
-    const goal = !playing ? "" : state.exitUnlocked ? "exit" : state.eliteAlive ? "elite" : need ? "kills" : "";
-    this.once.run("hunt", `${goal}|${kills}|${need}`, () => {
+    const bosses = [...(state.enemies?.values?.() ?? [])].filter((e: any) => e.boss);
+    // The closest one, should two of them be up
+    const away = (e: any) => Math.hypot(e.x - me.x, e.y - me.y);
+    this.fight(playing ? bosses.sort((a: any, b: any) => away(a) - away(b)) : []);
+    const stages = [...(state.stages?.values?.() ?? [])];
+    const waking = stages.some((s: any) => s.status === "idle" && s.progress > 0);
+    const asleep = stages.filter((s: any) => s.status === "idle" && !s.extra).length;
+    const extra = stages.filter((s: any) => s.status === "idle" && s.extra).length;
+    const altar = stages.some((s: any) => s.status === "idle" && s.summon && !s.extra);
+    const more = extra ? [h("small", "", extra === 1 ? "One more boss: see the map" : `${extra} more bosses: see the map`)] : [];
+    const called = stages.find((s: any) => s.status === "calling");
+    const soon = called ? Math.max(1, Math.ceil((1 - called.progress) * STAGE.SECONDS)) : 0;
+    const goal = !playing || bosses.length ? "" : called ? "waking" : state.exitUnlocked ? "exit" : waking ? "waking" : state.eliteAlive ? "elite" : need ? "kills" : "";
+    this.once.run("hunt", `${goal}|${kills}|${need}|${asleep}|${extra}|${altar}|${soon}`, () => {
       this.hunt.className = `hunt ${goal}`;
       if (!goal) return this.hunt.replaceChildren();
       const fill = h("i");
       fill.style.width = `${(kills / Math.max(1, need)) * 100}%`;
       const left = need - kills;
       this.hunt.replaceChildren(
-        h("div", "hunt-icon", icon(goal === "exit" ? "ship" : "skull")),
+        h("div", "hunt-icon", icon(goal === "exit" ? "ship" : goal === "waking" ? "boss" : "skull")),
         goal === "kills"
-          ? h("div", "", h("b", "", String(left)), h("span", "", left === 1 ? "kill until the elite" : "kills until the elite"), h("div", "hunt-bar", fill))
-          : h("div", "", h("b", "", goal === "elite" ? "Kill the elite" : "Get to the ship"), h("span", "", goal === "elite" ? "It holds the way out" : "The way out is open")));
+          ? h("div", "", h("b", "", String(left)), h("span", "", left === 1 ? "kill until the next elite" : "kills until the next elite"), h("div", "hunt-bar", fill), ...(asleep ? [h("small", "", altar ? "World boss: summon it at the altar" : "Boss: stand on its circle near the exit")] : []), ...more)
+          : h("div", "", ...({
+            elite: [h("b", "", "Kill the elite"), h("span", "", asleep ? "It carries good cards" : "It holds the way out")],
+            waking: soon ? [h("b", "", `He comes in ${soon}`), h("span", "", "Get off the altar and make ready")] : [h("b", "", "Something stirs below"), h("span", "", "Stay on the circle to wake the boss")],
+            exit: [h("b", "", "Get to the ship"), h("span", "", "The way out is open"), ...more],
+          }[goal] ?? [])));
       if (goal === "kills" && kills) this.hunt.classList.add("tick");
     });
 
@@ -107,6 +134,30 @@ export class Hud {
         bar.style.width = `${Math.max(0, Math.min(100, (o.p.currentHealth / o.p.maxHealth) * 100))}%`;
         return h("div", o.p.knocked ? "fallen" : "", h("b", "", `${o.p.displayName || "Marine"} · ${o.p.knocked ? "down" : o.p.level}`), h("span", "", bar));
       })));
+  }
+
+  /** The bar of the boss, with a mark where each later phase begins. */
+  private fight(bosses: any[]): void {
+    const e = bosses[0];
+    this.once.run("boss", e ? `${e.title}|${e.level}|${e.boss.phase}` : "", () => {
+      this.boss.classList.toggle("on", !!e);
+      if (!e) return;
+      this.boss.classList.toggle("rage", e.boss.phase > 1);
+      const phases = BOSSES[e.typeId as BossId]?.phases.length ?? 2;
+      if (!this.bossHp.isConnected) this.boss.replaceChildren(h("div", "boss-name"), h("div", "boss-life", this.bossLag, this.bossHp), h("div", "boss-shield", this.bossShield));
+      this.boss.querySelectorAll(".boss-half").forEach((m) => m.remove());
+      for (let i = phases - e.boss.phase; i > 0; i--) {
+        const mark = h("span", "boss-half");
+        mark.style.left = `${(i / phases) * 100}%`;
+        this.boss.querySelector(".boss-life")!.append(mark);
+      }
+      this.boss.querySelector(".boss-name")!.replaceChildren(icon("boss"), h("b", "", e.title), h("span", "", `Level ${e.level} · Phase ${e.boss.phase} of ${phases}`));
+    });
+    if (!e) return;
+    const pct = (a: number, b: number) => `${Math.round(Math.max(0, Math.min(1, b > 0 ? a / b : 0)) * 500) / 5}%`;
+    this.once.run("bossHp", pct(e.currentHealth, e.maxHealth), () => (this.bossHp.style.width = this.bossLag.style.width = pct(e.currentHealth, e.maxHealth)));
+    this.once.run("bossShield", pct(e.shield, e.maxShield), () => (this.bossShield.style.width = pct(e.shield, e.maxShield)));
+    this.once.run("bossSafe", e.invincibleUntil > Date.now(), () => this.boss.classList.toggle("safe", e.invincibleUntil > Date.now()));
   }
 
   private stats(me: any): void {
@@ -217,19 +268,28 @@ export class Hud {
     this.replay(this.title);
   }
 
-  /** Name card for an elite, with one of its drawings as the portrait. */
-  introduce(face: HTMLElement, e: any): void {
+  /** An elite came: a small strip at the side. They come often. */
+  announce(face: HTMLElement, e: any): void {
     face.className = "portrait";
-    this.elite.replaceChildren(h("div", "band"), face, h("div", "words", h("small", "", `Elite · Level ${e.level}`), h("b", "", e.title || e.typeId)));
+    this.note.replaceChildren(face, h("div", "", h("small", "", `Elite · Level ${e.level}`), h("b", "", e.title || e.typeId)));
+    this.replay(this.note);
+  }
+
+  /** The big name card, across the screen: a boss. */
+  introduce(face: HTMLElement, e: any, line = ""): void {
+    face.className = "portrait";
+    this.elite.replaceChildren(h("div", "band"), face, h("div", "words", h("small", "", `Boss · Level ${e.level}`), h("b", "", e.title || e.typeId), h("em", "", line)));
     this.replay(this.elite);
   }
 
   /** Show the banners once behind the loading screen, so their first real entrance is smooth. */
   async rehearse(face: HTMLElement): Promise<void> {
-    this.introduce(face, { level: 1, title: "Orck" });
+    this.introduce(face, { level: 1, title: "Orck" }, "Rehearsal");
+    this.announce(h("div"), { level: 1, title: "Orck" });
     this.chapter("Run", "Cinder Reach");
     await new Promise((r) => setTimeout(r, 120));
     this.elite.classList.remove("play");
+    this.note.classList.remove("play");
     this.title.classList.remove("play");
   }
 

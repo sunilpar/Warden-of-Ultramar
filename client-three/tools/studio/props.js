@@ -3,12 +3,12 @@ import { ball, box, cap, cone, cyl, horn, lathe, mat, node, plate, put, ring, sh
 import { necrontyr } from "./necrontyr.js";
 
 /** Repeatable random numbers, so a rebuild gives the same drawings. */
-function dice(seed) {
+export function dice(seed) {
   let s = seed * 9301 + 49297;
   return (a = 0, b = 1) => { s = (s * 1664525 + 1013904223) % 4294967296; return a + (s / 4294967296) * (b - a); };
 }
 /** A chipped stone: a low ball with its points pushed about, flat-shaded. */
-function rock(seed, x, y, z, rough = 0.22, detail = 1) {
+export function rock(seed, x, y, z, rough = 0.22, detail = 1) {
   const g = new THREE.IcosahedronGeometry(1, detail);
   const p = g.attributes.position;
   const r = dice(seed);

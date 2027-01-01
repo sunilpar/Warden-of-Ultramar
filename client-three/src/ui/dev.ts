@@ -113,7 +113,7 @@ export class DevMode {
     if (map.id === "lobby") return;
     state.enemies?.forEach((e: any) => box(e.x, e.y, e.hitboxW ?? 12, e.hitboxH ?? 12, "#ff4a3a"));
     state.projectiles?.forEach((p: any) => box(p.x, p.y, 6, 6, "#ffcf24"));
-    state.slams?.forEach((s: any) => box(s.x, s.y, getSlamHalfWidth(s.level), getSlamHalfHeight(s.level), "#ffcf24"));
+    state.slams?.forEach((s: any) => box(s.x, s.y, getSlamHalfWidth(s.level) * (s.size ?? 1), getSlamHalfHeight(s.level) * (s.size ?? 1), "#ffcf24"));
     state.vortexes?.forEach((w: any) => round(w.x, w.y, w.phase === "explode" ? w.explosionRadius : w.radius, "#c36bff"));
     state.skillCasts?.forEach((c: any) => {
       if (!c.range || c.skillId === "dash") return;

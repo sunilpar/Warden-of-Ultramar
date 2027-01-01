@@ -3,11 +3,14 @@ import { ICON, type IconName } from "./icons";
 
 interface Dot { x: number; y: number; knocked?: boolean }
 export interface MapMarks {
-  enemies: Iterable<Dot & { elite?: boolean }>;
+  enemies: Iterable<Dot & { elite?: boolean; figure?: { boss?: boolean } }>;
   players: Iterable<Dot>;
   /** Where enemies still wait for somebody to come near. */
   waiting: Dot[];
-  chests: Dot[];
+  /** Closed chests, in the colour of their best card once that is known. */
+  chests: (Dot & { rarity?: string; color?: number })[];
+  /** Circles whose boss still waits below. */
+  stages: Dot[];
   /** The way out, once it is open. */
   exit: Dot | null;
 }
@@ -19,9 +22,12 @@ const RATE = 30;
 /** Marks further off than the rim sit on it, this share of the way out. */
 const RIM = 0.91;
 const INK = "#140f1c";
+/** Card colours are deep: a third of the way to white they show up at this size. */
+const lighter = (c: number) => `rgb(${[16, 8, 0].map((s) => Math.round(((c >> s) & 255) + (255 - ((c >> s) & 255)) * 0.3)).join()})`;
 
 /**
- * A round radar with the player in the middle: enemies red, the elite an orange skull, chests gold,
+ * A round radar with the player in the middle: enemies red, elites an orange skull, bosses and
+ * their stages a red crown, chests in the colour of their loot,
  * the exit and friends green. What lies outside it waits at the rim, in its direction.
  */
 export class Minimap {
@@ -81,15 +87,18 @@ export class Minimap {
 
     // The far ones first and small, so that the near ones lie on top
     const elites: Dot[] = [];
+    const bosses: Dot[] = [];
     const foe = (p: Dot) => {
       const [x, y, over] = at(p);
       dot(x, y, over > 1 ? Math.max(0.019, 0.028 - over * 0.003) : 0.028, "#ff4a3d");
     };
     for (const p of marks.waiting) foe(p);
-    for (const e of marks.enemies) e.elite ? elites.push(e) : foe(e);
-    for (const c of marks.chests) badge(c, 0.056, "#ffc928", "chest");
+    for (const e of marks.enemies) e.figure?.boss ? bosses.push(e) : e.elite ? elites.push(e) : foe(e);
+    for (const c of marks.chests) badge(c, 0.056, c.rarity && c.color !== undefined ? lighter(c.color) : "#ffc928", "chest");
+    for (const s of marks.stages) badge(s, 0.066, "#ff4a3d", "boss");
     if (marks.exit) badge(marks.exit, 0.066, "#4be36a", "ship");
-    for (const e of elites) badge(e, 0.066, "#ff8a1f", "skull");
+    for (const e of elites) badge(e, 0.06, "#ff8a1f", "skull");
+    for (const b of bosses) badge(b, 0.085, "#ff4a3d", "boss");
     for (const p of marks.players) {
       if (p === me) continue;
       const [x, y] = at(p);

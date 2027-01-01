@@ -11,9 +11,11 @@ import { InkSprite, type SpriteArt } from "../render/sprite";
 import type { Light, Stage } from "../render/stage";
 import { Actor, FIGURES, typeOf, type ActorType } from "./actors";
 import { Aegis } from "./aegis";
+import { Bosses } from "./bosses";
 import { Chests, SWELL } from "./chests";
 import { Servos } from "./servos";
 import { Spikes } from "./spikes";
+import { Vendor } from "./vendor";
 
 const TRACER = { yellow: [0xffc928, 0xff7a1a], blue: [0x46b4ff, 0x1c5fd0], purple: [0xc36bff, 0x7a24d0] } as const;
 const FOE = [0xff5a3c, 0xa81824] as const;
@@ -50,7 +52,13 @@ export class World {
   onElite: (enemy: any) => void = () => {};
   onEliteDown: () => void = () => {};
 
+  onBossDown: (boss: Actor) => void = () => {};
+
   private group = new THREE.Group();
+  readonly bosses: Bosses = new Bosses(this, this.group);
+  readonly vendor: Vendor = new Vendor(this, this.group);
+  /** The way out is open. */
+  private open = false;
   private dying: Actor[] = [];
   private ghosts: { sprite: InkSprite; age: number }[] = [];
   private shots = new Map<string, { fx: Fx; x: number; y: number; angle: number; color: readonly [number, number]; faction: string; /** A flying arc: half its width and how far it gets. */ arc: { half: number; range: number } | null; /** Path so far, speed, when it last moved, and where it is drawn. */ went: number; vx: number; vy: number; at: number; dx: number; dy: number }>();
@@ -87,11 +95,13 @@ export class World {
     this.spikes.make(1, this.samples);
     await this.aegis.preload(this.stage.renderer);
     await this.servos.preload(this.stage.renderer);
+    await this.bosses.preload(this.stage.renderer, this.samples);
+    await this.vendor.preload(this.stage.renderer);
     // A stock to draw from: whoever dies or is picked up goes back into it
     const stock: { dispose(): void }[] = [];
     for (const type of Object.keys(FIGURES) as ActorType[]) {
       const first = new Actor(type, -9999, -9999, false, this.samples);
-      for (let i = 0; i < (type === "player" ? 4 : 12); i++) stock.push(new Actor(type, -9999, -9999, false, this.samples));
+      for (let i = 0; i < (type === "player" ? 4 : FIGURES[type].boss ? 1 : 12); i++) stock.push(new Actor(type, -9999, -9999, false, this.samples));
       if (type === "player") for (let i = 0; i < 6; i++) stock.push(first.ghost(this.samples, -9999, -9999, 0).sprite);
     }
     for (let i = 0; i < 24; i++) {
@@ -132,6 +142,7 @@ export class World {
     this.map?.group.removeFromParent();
     this.map = next;
     this.stage.scene.add(next.group);
+    if (MAPS[id].land) this.vendor.arrive(next.data.exitPoint);
     this.stage.setMap(next.data.widthPx, next.data.heightPx, MAPS[id].cool, MAPS[id].warm);
     return true;
   }
@@ -151,6 +162,9 @@ export class World {
     this.chests.clear();
     this.aegis.clear();
     this.servos.clear();
+    this.bosses.clear();
+    this.vendor.clear();
+    this.open = false;
     this.beacon = null;
     this.shots.clear();
     this.spikes.clear();
@@ -198,6 +212,8 @@ export class World {
     }
     if (inLobby) return;
 
+    this.open = !!state.exitUnlocked;
+    this.bosses.syncStages(state);
     this.syncEnemies(state, local);
     this.syncShots(state, localId);
     this.syncCasts(state, localId);
@@ -263,6 +279,12 @@ export class World {
     return angle;
   }
 
+  /** The gates to the warp on this map. */
+  private portals(): { x: number; y: number }[] {
+    const land = this.map && MAPS[this.map.id].land;
+    return (land?.zones ?? []).filter((z) => z.portal).map((z) => ({ x: z.x + z.width / 2, y: z.y + z.height / 2 }));
+  }
+
   private syncEnemies(state: any, local?: Actor): void {
     const present = new Set<string>();
     state.enemies?.forEach((e: any, id: string) => {
@@ -272,7 +294,13 @@ export class World {
         a = new Actor(typeOf(e.typeId), e.x, e.y, !!e.isElite, this.group);
         a.hitSeq = e.hitSeq ?? 0;
         this.enemies.set(id, a);
-        this.puffs(a.x, a.feetY - 4, a.elite ? 9 : 4, a.elite ? 26 : 15);
+        // A marine that came through a portal
+        if (e.typeId === "chaos" && this.portals().some((p) => Math.hypot(p.x - e.x, p.y - e.y) < 260)) {
+          this.stage.fx.spawn(Kind.ring, { x: a.x, y: a.feetY, size: 70, life: 0.45, light: 0xff7a2a, dark: 0x9c1414, layer: LAYER.groundFx });
+          this.stage.fx.spawn(Kind.star, { x: a.x, y: a.y, size: 62, life: 0.3, light: 0xffe0a0, dark: 0xff3a1a });
+          this.stage.flash(a.x, a.y, 170, 0xff4a20, 1.4, 0.3);
+        }
+        if (!a.figure.boss) this.puffs(a.x, a.feetY - 4, a.elite ? 9 : 4, a.elite ? 26 : 15);
         if (a.elite) {
           this.stage.fx.spawn(Kind.crack, { x: a.x, y: a.feetY, size: 90, life: 6, arc: 3.1, layer: LAYER.decal });
           this.stage.shake(0.5);
@@ -286,6 +314,7 @@ export class World {
       a.tx = e.x;
       a.ty = e.y;
       this.readStats(a, e);
+      if (e.boss) this.bosses.sync(id, a, e);
       if (e.attacking && !a.wasAttacking) a.act("attack");
       a.wasAttacking = !!e.attacking;
       a.charging = !!e.charging;
@@ -294,6 +323,7 @@ export class World {
     for (const [id, a] of this.enemies) {
       if (present.has(id)) continue;
       this.enemies.delete(id);
+      if (a.figure.boss) this.bosses.fall(id, a);
       this.kill(a, local);
     }
   }
@@ -324,6 +354,9 @@ export class World {
         a.dispose();
       });
       this.after(1.8, () => this.onEliteDown()); // once the show is over
+    } else if (a.figure.boss) {
+      this.stage.shake(1);
+      this.after(2.2, () => this.onBossDown(a));
     } else if (crit || Math.random() < 0.2) this.overlay.word(a.x, a.topY, pick(KILL_WORDS), crit ? "#e0261f" : "#ff8a1f", crit ? 58 : 46);
   }
 
@@ -398,7 +431,7 @@ export class World {
       let s = this.shots.get(id);
       if (!s) {
         const sword = p.skillId === "sword";
-        const color = sword ? STEEL[p.faction === "enemy" ? "enemy" : "player"] : p.faction === "enemy" ? (this.nearest(p.x, p.y, 70, true)?.type === "necron" ? GAUSS : FOE) : TRACER[p.colorTier as keyof typeof TRACER] ?? TRACER.yellow;
+        const color = sword ? STEEL[p.faction === "enemy" ? "enemy" : "player"] : p.faction === "enemy" ? (["necron", "overlord"].includes(this.nearest(p.x, p.y, 70, true)?.type ?? "") ? GAUSS : FOE) : TRACER[p.colorTier as keyof typeof TRACER] ?? TRACER.yellow;
         const shooter = this.nearest(p.x, p.y, 110, p.faction === "enemy");
         const angle = shooter ? Math.atan2(p.y - shooter.y, p.x - shooter.x) : 0;
         if (shooter && !sword) {
@@ -407,8 +440,9 @@ export class World {
           const mine = shooter === this.players.get(localId);
           shooter.recoil(angle, shooter.type === "player" ? 11 : 6);
           if (mine) this.stage.shove(angle + Math.PI, 4);
-          const mx = shooter.x + Math.cos(angle) * 38 * shooter.scale;
-          const my = shooter.y + Math.sin(angle) * 38 * shooter.scale;
+          const arm = shooter.figure.boss ? 66 : 38 * shooter.scale;
+          const mx = shooter.x + Math.cos(angle) * arm;
+          const my = shooter.y + Math.sin(angle) * arm;
           // Muzzle: a hot lance forward and two short jets to the sides
           this.stage.fx.spawn(Kind.tracer, { x: mx + Math.cos(angle) * 16, y: my + Math.sin(angle) * 16, size: [30, 17], life: 0.09, angle, light: color[0], dark: color[1] });
           for (const side of [-1, 1]) this.stage.fx.spawn(Kind.tracer, { x: mx + Math.cos(angle + side * 1.1) * 9, y: my + Math.sin(angle + side * 1.1) * 9, size: [13, 8], life: 0.09, angle: angle + side * 1.1, light: color[0], dark: color[1] });
@@ -469,13 +503,14 @@ export class World {
       if (this.seen.has(id)) return;
       this.seen.add(id);
       const enemy = c.faction === "enemy";
-      const who = this.nearest(c.x, c.y, 60, enemy);
+      // A boss that dashed is still drawn where it came from
+      const who = this.nearest(c.x, c.y, 60, enemy) ?? (enemy && c.skillId === "dash" ? [...this.enemies.values()].find((a) => a.figure.boss && Math.hypot(a.tx - c.x, a.ty - c.y) < 60) : undefined);
       if (who && c.skillId !== "heal") who.recoil(["claw", "sword", "bash"].includes(c.skillId) ? c.angle + Math.PI : c.angle, c.skillId === "bash" ? 9 : 4); // claws, swords and shields lunge forward
       if (who && !enemy) {
         const move = ({ claw: "slash", pulse: "cast", heal: "cast", dash: "dash", sword: "sword", bash: "bash" } as const)[c.skillId as string];
         if (move) this.aim(who, ["claw", "dash", "sword", "bash"].includes(c.skillId) ? c.angle : who.angle, move);
       }
-      else if (who && (c.skillId === "sword" || c.skillId === "bash")) { who.charging = false; who.face(c.angle); who.act(c.skillId); }
+      else if (who && (c.skillId === "sword" || c.skillId === "bash")) { who.charging = false; who.face(c.angle); if (who.figure.boss) { if (c.skillId === "bash") who.perform("bash", 2, 0.01); } else who.act(c.skillId); }
       const mine = who === this.players.get(localId);
       switch (c.skillId) {
         case "claw": {
@@ -508,7 +543,7 @@ export class World {
         }
         case "pulse": {
           const r = c.range || 80;
-          const tomb = enemy && who?.type === "necron";
+          const tomb = enemy && (who?.type === "necron" || who?.type === "overlord");
           if (tomb) for (let i = 0; i < 14; i++) this.chunk(c.x + Math.cos(i * 0.45) * r * 0.5, c.y + Math.sin(i * 0.45) * r * 0.4, i * 0.45, 0xd8ffce, GAUSS[1], 4);
           const [l, d] = tomb ? GAUSS : c.level >= 6 ? [0xd08bff, 0x7a24d0] : [0x8fe0ff, 0x2a78e0];
           fx.spawn(Kind.ring, { x: c.x, y: c.y, size: r / 0.97, life: 0.5, light: l, dark: d });
@@ -546,20 +581,21 @@ export class World {
     state.shockCasts?.forEach((c: any, id: string) => {
       if (this.seen.has(id)) return;
       this.seen.add(id);
-      const color = c.level >= 6 ? 0xb266ff : 0x3fa4ff;
       const who = this.nearest(c.x, c.y, 60, c.faction === "enemy");
+      const color = who?.type === "overlord" ? 0x4be36a : c.level >= 6 ? 0xb266ff : 0x3fa4ff;
+      const hand = who?.figure.boss ? 62 : 26;
       who?.recoil(c.aimAngle ?? 0);
       if (who?.type === "player") this.aim(who, c.aimAngle ?? 0, "cast");
       const [cx, cy] = [Math.cos(c.aimAngle ?? 0), Math.sin(c.aimAngle ?? 0)];
       fx.spawn(Kind.cone, { x: c.x, y: c.y, size: 200, life: 0.25, angle: c.aimAngle ?? 0, arc: 0.6, light: color, layer: LAYER.groundFx });
-      fx.spawn(Kind.star, { x: c.x + cx * 26, y: c.y + cy * 26, size: 27, life: 0.18, light: 0xdff4ff, dark: color });
+      fx.spawn(Kind.star, { x: c.x + cx * hand, y: c.y + cy * hand, size: hand, life: 0.18, light: 0xdff4ff, dark: color });
       this.stage.flash(c.x, c.y, 210, color, 1.3, 0.2);
       for (const part of String(c.segments || "").split(";")) {
         const [x1, y1, x2, y2, delay] = part.split(",").map(Number);
         if (!Number.isFinite(y2)) continue;
         this.after((delay || 0) / 1000, () => {
           const near = Math.hypot(x1 - c.x, y1 - c.y) < 5;
-          fx.bolt(near ? c.x + cx * 26 : x1, near ? c.y + cy * 26 : y1, x2, y2, color);
+          fx.bolt(near ? c.x + cx * hand : x1, near ? c.y + cy * hand : y1, x2, y2, color);
           fx.spawn(Kind.star, { x: x2, y: y2, size: 30, life: 0.24, light: 0xdff4ff, dark: color });
           this.stage.flash(x2, y2, 150, color, 1.2, 0.2);
         });
@@ -573,7 +609,7 @@ export class World {
     state.slams?.forEach((s: any, id: string) => {
       present.add(id);
       const enemy = s.faction === "enemy";
-      const half = getSlamHalfWidth(s.level);
+      const half = getSlamHalfWidth(s.level) * (s.size ?? 1);
       if (this.spikes.turn(id, s.angle, enemy)) this.turned(s.x, s.y, STEEL[enemy ? "enemy" : "player"]);
       if (!this.spikes.follow(id, s.x, s.y, s.angle, half, enemy)) return;
       const who = this.nearest(s.x, s.y, 90, enemy);
@@ -709,7 +745,7 @@ export class World {
   /** Still in the air: not there to be taken yet. */
   flying(id: string): boolean { return !!this.cards.get(id)?.from; }
 
-  private after(sec: number, run: () => void): void {
+  after(sec: number, run: () => void): void {
     this.later.push({ at: this.time + sec, run });
   }
 
@@ -721,6 +757,9 @@ export class World {
     this.spikes.update(art);
     this.aegis.update(dt);
     this.servos.update(art);
+    this.bosses.update(dt);
+    const mine = this.players.get(localId);
+    this.vendor.update(dt, mine, this.open && !mine?.knocked);
     if (this.later.length) {
       const due = this.later.filter((l) => l.at <= this.time);
       this.later = this.later.filter((l) => l.at > this.time);
@@ -737,7 +776,7 @@ export class World {
       a.covers = !!local && a.feetY > local.feetY && a.feetY - local.feetY < 62 * a.scale && Math.abs(a.x - local.x) < 26 * a.scale;
       a.update(dt, art, true, now);
       if (a.charging && Math.random() < dt * 26) this.rush(a);
-      a.sprite.visible = this.stage.isVisible(a.x, a.y, 120);
+      a.sprite.visible = this.stage.isVisible(a.x, a.y, a.figure.boss ? 240 : 120);
     }
     this.dying = this.dying.filter((a) => {
       a.update(dt, art, false, now);
@@ -798,6 +837,7 @@ export class World {
     this.spikes.lights((x, y, radius, color, power) => out.push({ x, y, radius, color: tint(color), power }));
     this.servos.lights((x, y, radius, color, power) => out.push({ x, y, radius, color: tint(color), power }));
     this.aegis.lights((x, y, radius, color, power) => out.push({ x, y, radius, color: tint(color), power }));
+    this.bosses.lights((x, y, radius, color, power) => out.push({ x, y, radius, color: tint(color), power }));
     this.chests.lights((x, y, radius, color, power) => out.push({ x, y, radius, color: tint(color), power }));
     const exit = this.beacon && this.map?.data.exitPoint;
     if (exit) out.push({ x: exit.x + exit.width / 2, y: exit.y + exit.height / 2, radius: 210, color: tint(0x8bf05a), power: 0.8 });
@@ -814,7 +854,7 @@ export class World {
         out.push({ x: a.x, y: a.topY - 34, hp: a.state.aegis, chip: a.state.aegis, max: a.state.aegisMax, shield: 0, maxShield: 0, name: id === localId || !a.state.aegisEndsAt ? "" : a.name, holy: Math.max(0, Math.min(1, left)), showBar: a.state.aegisEndsAt > 0 });
       } else out.push({ x: a.x, y: a.topY - (inLobby ? 0 : 10), hp: a.hp, chip: a.chip, max: a.maxHp, shield: a.shield, maxShield: a.maxShield, name: inLobby || id !== localId ? a.name : "", friend: true, showBar: !inLobby && !a.justDied });
     for (const a of [...this.enemies.values(), ...this.dying.filter((d) => d.justDied)])
-      if (this.stage.isVisible(a.x, a.y)) out.push({ x: a.x, y: a.topY - 8, hp: a.hp, chip: a.chip, max: a.maxHp, shield: a.shield, maxShield: a.maxShield, level: a.level, elite: a.elite, name: a.elite ? a.state?.title : undefined });
+      if (!a.figure.boss && this.stage.isVisible(a.x, a.y)) out.push({ x: a.x, y: a.topY - 8, hp: a.hp, chip: a.chip, max: a.maxHp, shield: a.shield, maxShield: a.maxShield, level: a.level, elite: a.elite, name: a.elite ? a.state?.title : undefined });
     return out;
   }
 }

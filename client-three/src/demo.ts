@@ -4,10 +4,10 @@ import type { RoomLike } from "./net/session";
 import { collisionWorld, MAPS, type MapBase } from "./render/map";
 import type { LandJson } from "./render/land";
 
-type DemoMap = "cinder" | "sump" | "breach";
+type DemoMap = "cinder" | "sump" | "breach" | "macragge";
 export function demoMapId(): DemoMap {
   const id = new URLSearchParams(location.search).get("demo");
-  return id === "sump" || id === "breach" ? id : "cinder";
+  return id === "sump" || id === "breach" || id === "macragge" ? id : "cinder";
 }
 /** Kills before an elite. The server works out its own number. */
 const ELITE_AFTER = 24;
@@ -174,7 +174,7 @@ export class DemoRoom implements RoomLike {
       if (x < 60 || y < 60 || x > this.map.widthPx - 60 || y > this.map.heightPx - 60 || circleOverlapsSolid(x, y, 24, this.world)) continue;
       // Whoever the nearest zone raises, as on the server
       const near = [...this.land.zones].sort((c, b) => Math.hypot(c.x - x, c.y - y) - Math.hypot(b.x - x, b.y - y))[0];
-      if (near?.enemies && (this.land.invasion || near.enemies.length === 1)) typeId = near.enemies[Math.floor(Math.random() * near.enemies.length)];
+      if (near?.enemies && (this.land.invasion || this.land.eden || near.enemies.length === 1)) typeId = near.enemies[Math.floor(Math.random() * near.enemies.length)];
       const hp = isElite ? 6000 : 700;
       const id = this.id("e");
       this.state.enemies.set(id, {

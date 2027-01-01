@@ -5,7 +5,7 @@ import { BLEND, COMMON, LAYER, shared } from "./glsl";
 /** Drawn shapes. The number selects the branch in the shader. */
 export const Kind = {
   star: 0, ring: 1, slash: 2, vortex: 3, puff: 4, tracer: 5, splat: 6,
-  crack: 7, beam: 8, streaks: 9, plus: 10, shard: 11, cone: 12, dome: 13, cut: 14, arc: 15,
+  crack: 7, beam: 8, streaks: 9, plus: 10, shard: 11, cone: 12, dome: 13, cut: 14, arc: 15, warn: 16, dial: 17,
 } as const;
 export type KindId = (typeof Kind)[keyof typeof Kind];
 
@@ -235,6 +235,23 @@ void main() {
     float s = max(abs(p.y - o.y) - 0.022 * uArc, abs(p.x - o.x) - 0.2);
     if (s < d) { d = s; fill = uA; }
   }
+#elif KIND == 16 // where a blow will fall: 1.0 is the real reach, uArc the real half angle. Full when it comes
+  float gap = 0.985 - r;
+  if (uArc < 3.1) gap = min(gap, (uArc - abs(a)) * r);
+  float in_ = step(0.0, gap);
+  float rim = 1.0 - smoothstep(2.5 * unit, 4.0 * unit, gap);
+  float full = step(r, 0.985 * t);
+  float a4 = in_ * max(rim * 0.9, 0.13 + full * (0.17 + 0.3 * strokes(vWorld, 8.0, 0.5))) * uAlpha;
+  if (uImpact > 0.5) a4 = 0.0;
+  gl_FragColor = vec4(uA * a4, a4);
+  return;
+#elif KIND == 17 // a clock on the ground, from the top around. uArc is how full it is
+  float track = step(abs(r - 0.93), 0.05);
+  float on = step(fract(atan(p.x, p.y) / TAU), uArc) * step(abs(r - 0.93), 0.032);
+  float a6 = max(track * 0.7, on) * uAlpha;
+  if (uImpact > 0.5) a6 = 0.0;
+  gl_FragColor = vec4(mix(INK, uA, on) * a6, a6);
+  return;
 #endif
 
   float aa = max(fwidth(d), 0.0001);
