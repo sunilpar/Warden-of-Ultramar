@@ -107,6 +107,7 @@ export class SlamSystem {
       casterAttack,
       skillLevel,
       casterDamageMultiplier,
+      faction,
     );
     // bypass walls at L5+
     slam.bypassWalls =
@@ -150,7 +151,7 @@ export class SlamSystem {
     } else {
       // Enemy slam: hits players + other enemies (never caster)
       this.state.players.forEach((player, id) => {
-        if (id === slam.ownerId || player.isDead) return;
+        if (id === slam.ownerId || !player.isTarget) return;
         if (slam.hitCooldowns.has(id)) return;
         if (this.rectContains(slam, player.x, player.y, Math.max(player.hitboxW, player.hitboxH))) {
           const c2 = applyCrit(slam.damage, slam.critRate, slam.critDamage);

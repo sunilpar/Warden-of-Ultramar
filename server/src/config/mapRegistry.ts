@@ -27,7 +27,7 @@
 import { LAYERED_MAP } from "./layeredMap";
 import { LAYERED_MAP_2 } from "./layeredMap2";
 import { LOBBY_MAP } from "./lobbyMap";
-import { BREACH_MAP, CINDER_MAP, SUMP_MAP } from "./volcanoMaps";
+import { BREACH_MAP, CINDER_MAP, HALL_MAP, SUMP_MAP } from "./volcanoMaps";
 import type { EnemyTypeId } from "./enemyStats";
 import type { ModifierId } from "./modifiers";
 
@@ -140,6 +140,10 @@ export const MAPS: Record<MapId, MapDef> = {
 
 /** The first gameplay map a new room starts on. */
 export const DEFAULT_MAP: GameMapId = "map1";
+
+/** Lobby of a room, from the `maps` option it was created with. */
+export const lobbyMap = (maps: unknown): LayeredMapData =>
+  maps === "volcano" ? HALL_MAP : MAPS.lobby.data;
 
 /** First map of a room, from the `maps` option it was created with. */
 export const firstMap = (maps: unknown): GameMapId =>

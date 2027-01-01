@@ -3,6 +3,8 @@
  * =================================================
  */
 
+import { BASH, SERVO, SWORD } from "./weaponSkills";
+
 export type SkillId =
   | "bolter"
   | "shield"
@@ -12,7 +14,16 @@ export type SkillId =
   | "claw"
   | "slam"
   | "shock"
-  | "heal";
+  | "heal"
+  | "sword"
+  | "bash"
+  | "servo";
+
+/**
+ * Share of the damage in this file that a hit deals. Players hit for less since
+ * the cooldowns were halved; enemies keep the full amount.
+ */
+export const SKILL_POWER = { player: 0.8, enemy: 1 } as const;
 
 /** Max skill level. */
 export const MAX_SKILL_LEVEL = 10;
@@ -124,9 +135,9 @@ export interface DashDef extends SkillDef {
   baseRange: number;
   /** Range growth per level (L1-5, very minimal). */
   rangePerLevel: number;
-  /** Base cooldown in seconds (L1 = 5s). */
+  /** Base cooldown in seconds (L1). */
   baseCooldown: number;
-  /** Cooldown at L5 (2.5s). Linear interpolation L1..L5. */
+  /** Cooldown at L5. Linear interpolation L1..L5. */
   level5Cooldown: number;
   /** Level at which ice blast unlocks. */
   iceBlastUnlockLevel: number;
@@ -197,7 +208,7 @@ export interface VortexDef extends SkillDef {
  */
 const BOLTER: BolterDef = {
   id: "bolter",
-  cooldown: 0.5,
+  cooldown: 0.25,
   attackFactor: 0.2, // +20% damage over base attack
   baseCritRate: 0.1, // 10% crit at level 1
   critRatePerLevel: 0.01, // +1% crit per level
@@ -223,7 +234,7 @@ const BOLTER: BolterDef = {
  */
 const CLAW: ClawDef = {
   id: "claw",
-  cooldown: 0.5,
+  cooldown: 0.25,
   attackFactor: 0.0,
   damageMultiplierPerLevel: 0.2,
   baseCritRate: 0.15, // 15% crit at level 1
@@ -272,7 +283,7 @@ const CLAW: ClawDef = {
  */
 const SLAM: SlamDef = {
   id: "slam",
-  cooldown: 2.0,
+  cooldown: 1.0,
   attackFactor: 0.0,
   damageMultiplierPerLevel: 0.2,
   baseCritRate: 0.1, // 10% crit at level 1
@@ -322,11 +333,11 @@ const SLAM: SlamDef = {
  */
 const HEAL: HealDef = {
   id: "heal",
-  cooldown: 15.0,
+  cooldown: 7.5,
   attackFactor: 0.0,
   percentTable: [0.3, 0.35, 0.4, 0.45, 0.5, 0.45, 0.5, 0.5, 0.55, 0.6],
   cooldownUnlockLevel: 6,
-  cooldownTable: [15, 13, 11, 10, 10],
+  cooldownTable: [7.5, 6.5, 5.5, 5, 5],
   aoeUnlockLevel: 6,
   aoeRadius: (lvl: number) => {
     if (lvl < 6) return 0;
@@ -343,14 +354,14 @@ const HEAL: HealDef = {
  * - Lightning damage in a circle around the caster.
  * - Base 300 damage, +20% per level.
  * - Base radius 80px, +8px per level.
- * - Base cooldown 5s, +0.2s per level.
+ * - Base cooldown 2.5s, +0.1s per level.
  * - Ignores collision/walls.
  * - L5+: chance to inflict shock (reduces defence by 20%, slows 50%).
  *   Shock chance: 10% at L5, +10% per level (50% at L10). Duration 10s.
  */
 const PULSE: PulseDef = {
   id: "pulse",
-  cooldown: 5.0,
+  cooldown: 2.5,
   attackFactor: 0.0,
   baseCritRate: 0.2,
   critRatePerLevel: 0.0,
@@ -358,8 +369,8 @@ const PULSE: PulseDef = {
   damagePerLevel: 0.2,
   baseRadius: 100,
   radiusPerLevel: 8,
-  baseCooldown: 5.0,
-  cooldownPerLevel: 0.2,
+  baseCooldown: 2.5,
+  cooldownPerLevel: 0.1,
   shockUnlockLevel: 5,
   baseShockChance: 0.1,
   shockChancePerLevel: 0.1,
@@ -369,17 +380,17 @@ const PULSE: PulseDef = {
 /**
  * Dash:
  * - Evasion skill: dash toward mouse, invincible during dash.
- * - L1-5: cooldown decreases 5s -> 2.5s (linear), range increases minimally.
+ * - L1-5: cooldown decreases 2.5s -> 1.25s (linear), range increases minimally.
  * - L6-10: ice blast on landing (small radius AoE, ice damage). +10% dmg/level, slight radius growth.
  */
 const DASH: DashDef = {
   id: "dash",
-  cooldown: 5.0,
+  cooldown: 2.5,
   attackFactor: 0.0,
   baseRange: 120,
   rangePerLevel: 5,
-  baseCooldown: 5.0,
-  level5Cooldown: 2.5,
+  baseCooldown: 2.5,
+  level5Cooldown: 1.25,
   iceBlastUnlockLevel: 6,
   iceBlastBaseDamage: 100,
   iceBlastDamagePerLevel: 0.1,
@@ -395,11 +406,11 @@ const DASH: DashDef = {
  *   Each chain finds nearest enemy in radius, does 50% damage, chain does 50% of that, etc.
  * - Damage increases at L2,4,6,8,10 (+10% each).
  * - Range increases at L1,3,5,7,9.
- * - Base cooldown 0.7s. Crit rate 20%.
+ * - Base cooldown 0.35s. Crit rate 20%.
  */
 export const SHOCK: ShockDef = {
   id: "shock",
-  cooldown: 0.7,
+  cooldown: 0.35,
   attackFactor: 0.0,
   baseCritRate: 0.2,
   critRatePerLevel: 0.0,
@@ -408,7 +419,7 @@ export const SHOCK: ShockDef = {
   baseRange: 200,
   rangePerAlternateLevel: 30, // +30px at L1,3,5,7,9
   coneHalfAngle: 0.6, // ~34 degrees half-angle
-  baseCooldown: 0.7,
+  baseCooldown: 0.35,
   targetsPerLevel: (lvl: number) => {
     const table = [1, 2, 2, 3, 3, 4, 4, 5, 5, 5];
     return table[Math.min(lvl - 1, 9)];
@@ -436,7 +447,7 @@ export const SHOCK: ShockDef = {
  */
 export const VORTEX: VortexDef = {
   id: "vortex",
-  cooldown: 8.0,
+  cooldown: 4.0,
   attackFactor: 0.0,
   baseCritRate: 0.1,
   critRatePerLevel: 0.01,
@@ -472,12 +483,16 @@ export const SKILL_DEFS: Record<string, SkillDef> & {
   shock: SHOCK,
   dash: DASH,
   vortex: VORTEX,
+  // Their numbers are in weaponSkills.ts
+  sword: SWORD,
+  bash: BASH,
+  servo: SERVO,
 };
 
 /** Pulse damage for a given level. */
-export function pulseDamage(skillLevel: number): number {
+export function pulseDamage(skillLevel: number, by: keyof typeof SKILL_POWER = "player"): number {
   const lvl = Math.max(1, skillLevel);
-  return PULSE.baseDamage * (1.0 + PULSE.damagePerLevel * (lvl - 1));
+  return SKILL_POWER[by] * PULSE.baseDamage * (1.0 + PULSE.damagePerLevel * (lvl - 1));
 }
 
 /** Pulse radius for a given level. */
@@ -504,10 +519,10 @@ export function pulseShockChance(skillLevel: number): number {
 // ---- Shock helpers ----
 
 /** Shock damage for a given level. +10% at L2,4,6,8,10. */
-export function shockDamage(skillLevel: number): number {
+export function shockDamage(skillLevel: number, by: keyof typeof SKILL_POWER = "player"): number {
   const lvl = Math.max(1, skillLevel);
   const increases = Math.floor(lvl / 2); // L2→1, L4→2, L6→3, L8→4, L10→5
-  return SHOCK.baseDamage * (1.0 + SHOCK.damagePerAlternateLevel * increases);
+  return SKILL_POWER[by] * SHOCK.baseDamage * (1.0 + SHOCK.damagePerAlternateLevel * increases);
 }
 
 /** Shock cone range for a given level. +30px at L1,3,5,7,9. */
@@ -547,7 +562,7 @@ export function healRadius(skillLevel: number): number {
 export function healCooldown(skillLevel: number): number {
   const lvl = Math.max(1, Math.min(10, skillLevel));
   if (lvl < HEAL.cooldownUnlockLevel) return 0;
-  return HEAL.cooldownTable[lvl - HEAL.cooldownUnlockLevel] ?? 15;
+  return HEAL.cooldownTable[lvl - HEAL.cooldownUnlockLevel] ?? 7.5;
 }
 
 /** Kills needed to recharge heal at a given level (L1-5; 0 for L6+). */
@@ -578,11 +593,13 @@ export function computeSkillDamage(
   casterAttack: number,
   skillLevel: number,
   casterDamageMultiplier: number,
+  by: keyof typeof SKILL_POWER = "player",
 ): number {
   const def = SKILL_DEFS[skillId];
   // attackFactor is now an additive percentage bonus (0.2 = +20% damage)
   const af = def ? def.attackFactor : 0.0;
   return (
+    SKILL_POWER[by] *
     casterAttack *
     (1.0 + af) *
     levelFactor(skillId, skillLevel) *
@@ -701,7 +718,7 @@ export function dashRange(skillLevel: number): number {
   return DASH.baseRange + DASH.rangePerLevel * (lvl - 1);
 }
 
-/** Dash cooldown for a given level. Linear L1(5s)->L5(2.5s), flat after. */
+/** Dash cooldown for a given level. Linear L1(2.5s)->L5(1.25s), flat after. */
 export function dashCooldown(skillLevel: number): number {
   const lvl = Math.max(1, Math.min(5, skillLevel));
   const t = (lvl - 1) / 4; // 0 at L1, 1 at L5
@@ -714,11 +731,11 @@ export function dashHasIceBlast(skillLevel: number): boolean {
 }
 
 /** Ice blast damage for a given level (0 if not unlocked). */
-export function dashIceBlastDamage(skillLevel: number): number {
+export function dashIceBlastDamage(skillLevel: number, by: keyof typeof SKILL_POWER = "player"): number {
   if (skillLevel < DASH.iceBlastUnlockLevel) return 0;
   const levelsAbove = skillLevel - DASH.iceBlastUnlockLevel;
   return (
-    DASH.iceBlastBaseDamage * (1.0 + DASH.iceBlastDamagePerLevel * levelsAbove)
+    SKILL_POWER[by] * DASH.iceBlastBaseDamage * (1.0 + DASH.iceBlastDamagePerLevel * levelsAbove)
   );
 }
 
@@ -756,10 +773,11 @@ export function vortexHasExplosion(skillLevel: number): boolean {
 }
 
 /** Explosion damage for a given level (0 if not unlocked). */
-export function vortexExplosionDamage(skillLevel: number): number {
+export function vortexExplosionDamage(skillLevel: number, by: keyof typeof SKILL_POWER = "player"): number {
   if (skillLevel < VORTEX.explosionUnlockLevel) return 0;
   const levelsAbove = skillLevel - VORTEX.explosionUnlockLevel;
   return (
+    SKILL_POWER[by] *
     VORTEX.baseExplosionDamage *
     (1.0 + VORTEX.explosionDamagePerLevel * levelsAbove)
   );

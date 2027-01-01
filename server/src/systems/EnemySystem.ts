@@ -26,6 +26,11 @@ import type { DashSystem } from "./DashSystem";
 import type { ShockSystem } from "./ShockSystem";
 import type { VortexSystem } from "./VortexSystem";
 import type { PulseSystem } from "./PulseSystem";
+import type { SwordSystem } from "./SwordSystem";
+import type { BashSystem } from "./BashSystem";
+import type { ServoSystem } from "./ServoSystem";
+import { BASH, SERVO, SWORD, bashCanCharge } from "../config/weaponSkills";
+import { pulseRadius, shockRange } from "../config/skillDefs";
 
 /** Collision resolver signature (implemented by MapSystem). */
 export interface CollisionResolver {
@@ -61,6 +66,9 @@ export class EnemySystem {
   private shockSystem: ShockSystem | null = null;
   private vortexSystem: VortexSystem | null = null;
   private pulseSystem: PulseSystem | null = null;
+  private sword: SwordSystem | null = null;
+  private bash: BashSystem | null = null;
+  private servo: ServoSystem | null = null;
 
   /** Per-enemy next-allowed-skill-trigger timestamp (tau pacing). */
   private nextSkillTriggerAt = new Map<string, number>();
@@ -118,6 +126,12 @@ export class EnemySystem {
     this.vortexSystem = vs;
   }
 
+  setWeaponSystems(sword: SwordSystem, bash: BashSystem, servo: ServoSystem): void {
+    this.sword = sword;
+    this.bash = bash;
+    this.servo = servo;
+  }
+
   /** Inject the PulseSystem (called by the room after both are created). */
   setPulseSystem(ps: PulseSystem): void {
     this.pulseSystem = ps;
@@ -154,15 +168,19 @@ export class EnemySystem {
       enemy.tickCooldowns(dt);
       enemy.tickBleed(dt);
       switch (enemy.typeId) {
-        case "tyranid":
         case "chaos":
+          this.updateChaos(enemy, dt);
+          break;
+        case "tyranid":
           this.updateTyranid(enemy, dt);
           break;
         case "orck":
           this.updateOrck(enemy, dt);
           break;
-        case "tau":
         case "necron":
+          this.updateNecron(enemy, dt);
+          break;
+        case "tau":
           this.updateTau(enemy, dt);
           break;
         case "mechanicus":
@@ -498,6 +516,65 @@ export class EnemySystem {
     );
   }
   // ============================================================
+  // CHAOS MARINE AND NECRON
+  // ============================================================
+
+  /** At most one skill in this time, whatever is ready. */
+  private static readonly INVADER_PACE_MS = 900;
+
+  /** From how far away an invader uses a skill. */
+  private invaderReach(enemy: Enemy, skill: SkillId): number {
+    const level = this.enemySkillLevel(enemy, skill);
+    switch (skill) {
+      case "sword": return SWORD.range(level) * 0.9;
+      case "bash": return bashCanCharge(level) ? BASH.chargeRange(level) * 0.9 : BASH.range(level) * 0.9;
+      case "slam": return 110;
+      case "shock": return shockRange(level) * 0.9;
+      case "pulse": return pulseRadius(level) * 0.9;
+      case "servo": return SERVO.range(level) * 0.9;
+      default: return EnemySystem.TAU_ATTACK_RANGE;
+    }
+  }
+
+  /** Use one of the skills that are ready and reach the target. `first` goes before all others. */
+  private tryInvaderSkill(enemy: Enemy, target: Player, dist: number, first?: SkillId): void {
+    const id = (enemy as any).__id as string;
+    const now = Date.now();
+    if (now < (this.nextSkillTriggerAt.get(id) ?? 0)) return;
+    const usable = enemy.skillPool.filter((s) => enemy.isSkillReady(s) && dist <= this.invaderReach(enemy, s));
+    if (!usable.length || !this.hasLineOfSight(enemy.x, enemy.y, target.x, target.y)) return;
+    const skill = first && usable.includes(first) ? first : usable[Math.floor(Math.random() * usable.length)];
+    this.useSkill(enemy, skill, target);
+    this.nextSkillTriggerAt.set(id, now + EnemySystem.INVADER_PACE_MS * (0.8 + Math.random() * 0.5));
+  }
+
+  /** Chaos marine: closes in, shooting on the way, and fights with sword and shield. */
+  private updateChaos(enemy: Enemy, dt: number): void {
+    if (enemy.charge) return; // BashSystem runs it
+    const target = this.findNearestPlayer(enemy);
+    enemy.attacking = !!target && Date.now() < enemy.attackingUntil;
+    if (!target) return this.wander(enemy, dt);
+    enemy.facingRight = target.x > enemy.x;
+    const dist = Math.hypot(target.x - enemy.x, target.y - enemy.y);
+    this.tryInvaderSkill(enemy, target, dist);
+    if (dist > 56 && !enemy.attacking && !enemy.charge) this.moveToward(enemy, target.x, target.y, dt);
+  }
+
+  /** Necron: holds its distance like a Tau, pulses at whoever comes close, and lets its constructs burn the target. */
+  private updateNecron(enemy: Enemy, dt: number): void {
+    const target = this.findNearestPlayer(enemy);
+    enemy.attacking = !!target && Date.now() < enemy.attackingUntil;
+    if (!target) return this.wander(enemy, dt);
+    enemy.facingRight = target.x > enemy.x;
+    const dist = Math.hypot(target.x - enemy.x, target.y - enemy.y);
+    const busy = this.state.servos.has(this.enemyOwnerId(enemy));
+    if (!busy) this.tryInvaderSkill(enemy, target, dist, dist < 90 ? "pulse" : "servo");
+    if (enemy.attacking || busy) return;
+    if (dist < 160) this.moveToward(enemy, 2 * enemy.x - target.x, 2 * enemy.y - target.y, dt);
+    else if (dist > EnemySystem.TAU_ATTACK_RANGE) this.moveToward(enemy, target.x, target.y, dt);
+  }
+
+  // ============================================================
   // SHARED AI HELPERS
   // ============================================================
 
@@ -508,7 +585,7 @@ export class EnemySystem {
     let nearestDistSq = Infinity;
     const aggroSq = enemy.aggroRadius * enemy.aggroRadius;
     this.state.players.forEach((player) => {
-      if (player.isDead) return;
+      if (!player.isTarget) return;
       const dx = player.x - enemy.x;
       const dy = player.y - enemy.y;
       const distSq = dx * dx + dy * dy;
@@ -612,7 +689,7 @@ export class EnemySystem {
         ? 500
         : enemy.typeId === "tau" || enemy.typeId === "necron"
           ? 400
-          : enemy.typeId === "mechanicus"
+          : enemy.typeId === "mechanicus" || enemy.typeId === "chaos"
             ? 400
             : enemy.typeId === "caster"
               ? 500
@@ -712,6 +789,17 @@ export class EnemySystem {
         cardDmgMult,
       );
     }
+    else if (skill === "sword" || skill === "bash" || skill === "servo") {
+      const level = this.enemySkillLevel(enemy, skill);
+      const by = {
+        id: this.enemyOwnerId(enemy), faction: "enemy" as const, x: enemy.x, y: enemy.y, attack: enemy.attack,
+        power: enemy.damageMultiplier * cardDmgMult, critRate: cardCrit, critDamage: cardCritDmg,
+      };
+      if (skill === "sword") this.sword?.cast(by, angle, level);
+      else if (skill === "servo") this.servo?.castEnemy(by, target, level);
+      else if (Math.hypot(target.x - enemy.x, target.y - enemy.y) > BASH.range(level)) this.bash?.charge(enemy, by, angle, level, target.sessionId);
+      else this.bash?.cast(by, angle, level);
+    }
     enemy.startCooldown(skill);
   }
 
@@ -752,6 +840,7 @@ export class EnemySystem {
    */
   cleanupOnEnemyDeath(ownerId: string): void {
     this.nextSkillTriggerAt.delete(ownerId);
+    this.state.servos.delete(ownerId);
     // Cancel any pending slam casts that haven't fired yet.
     this.pendingSlams = this.pendingSlams.filter((s) => s.ownerId !== ownerId);
     // Remove in-flight slams owned by this enemy.

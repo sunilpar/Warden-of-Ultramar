@@ -195,7 +195,7 @@ export class ShockSystem {
     critDamage: number = 1.5,
     aimAngle: number = 0,
   ): boolean {
-    const dmg = shockDamage(skillLevel);
+    const dmg = shockDamage(skillLevel, "enemy");
     const range = shockRange(skillLevel);
     const maxTargets = shockTargets(skillLevel);
     const halfAngle = SHOCK.coneHalfAngle;
@@ -270,7 +270,7 @@ export class ShockSystem {
   ): Player[] {
     const results: { player: Player; dist: number }[] = [];
     this.state.players.forEach((p) => {
-      if (p.isDead) return;
+      if (!p.isTarget) return;
       const dx = p.x - cx;
       const dy = p.y - cy;
       const dist = Math.hypot(dx, dy);

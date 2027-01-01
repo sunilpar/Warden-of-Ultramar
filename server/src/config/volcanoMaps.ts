@@ -4,6 +4,7 @@
  */
 import breach from "./maps/volcano/breach.json";
 import cinder from "./maps/volcano/cinder.json";
+import hall from "./maps/volcano/hall.json";
 import sump from "./maps/volcano/sump.json";
 import type { LayeredMapData } from "./mapRegistry";
 
@@ -27,4 +28,6 @@ function load(map: VolcanoJson): LayeredMapData {
 
 export const CINDER_MAP = load(cinder);
 export const SUMP_MAP = load(sump as VolcanoJson);
+/** Their lobby, made by client-three/tools/build-lobby.mjs. */
+export const HALL_MAP = load(hall as unknown as VolcanoJson);
 export const BREACH_MAP = load(breach as VolcanoJson);

@@ -95,11 +95,13 @@ export class LootSystem {
    * derived from the enemy's LEVEL (map level will factor in later), so a
    * legendary dropped by a level-1 enemy rolls tier-1 values on all mods.
    */
-  private attachModValues(card: CardInstance, level: number): CardInstance {
+  private attachModValues(card: CardInstance, level: number, rich: boolean): CardInstance {
     const tier = tierForLevel(level);
     const values: number[] = [];
     for (const id of card.modIds) {
-      values.push(rollModValue(id, tier));
+      // Rich loot rolls every stat twice and keeps the better one
+      const v = rich ? Math.max(rollModValue(id, tier), rollModValue(id, tier)) : rollModValue(id, tier);
+      values.push(id === "inc_defence" ? v : v * CARD_DROP.STAT_BONUS[card.rarity as Rarity]);
     }
     card.modValues = new ArraySchema<number>(...values);
     return card;
@@ -115,23 +117,23 @@ export class LootSystem {
    * drops is what it casts); unique only rolls on pulse/vortex.
    */
   rollEnemyCard(enemy: Enemy): CardInstance | null {
-    return this.rollEnemyCardInner(enemy, true);
+    return this.rollEnemyCardInner(enemy, true, false);
   }
   /**
    * Elite/boss spawn: always attach a card (skip the spawn gate) rolled
-   * from the same rarity table. Unique fails -> falls back to legendary.
+   * from the same rarity table. `rich` = chests and elites, better stats.
    */
-  rollEnemyCardForced(enemy: Enemy): CardInstance | null {
-    return this.rollEnemyCardInner(enemy, false);
+  rollEnemyCardForced(enemy: Enemy, rich = false): CardInstance | null {
+    return this.rollEnemyCardInner(enemy, false, rich);
   }
   /**
    * Shared roll body. `gate` = apply the spawn-with-card chance (room
    * drop rate scales the gate). Unique rarity forces the card's skill to
    * pulse/vortex when the enemy can cast either (mechanicus); enemies
-   * with neither fall back to a legendary mod roll instead of dropping
+   * with neither fall back to an epic mod roll instead of dropping
    * nothing.
    */
-  private rollEnemyCardInner(enemy: Enemy, gate: boolean): CardInstance | null {
+  private rollEnemyCardInner(enemy: Enemy, gate: boolean, rich: boolean): CardInstance | null {
     // Spawn-with-card gate (scaled by room drop rate).
     if (gate) {
       const effective = CARD_DROP.SPAWN_WITH_CARD * (1 + this.ctx.dropRate);
@@ -159,7 +161,7 @@ export class LootSystem {
         card.modIds = new ArraySchema<string>(allowed[0].id);
         card.rarity = "unique";
         this.assignRollMode(card);
-        this.attachModValues(card, enemy.level);
+        this.attachModValues(card, enemy.level, rich);
         return card;
       }
       const uniSkill = castable.find((sk) =>
@@ -173,23 +175,15 @@ export class LootSystem {
         card.modIds = new ArraySchema<string>(uni.id);
         card.rarity = "unique";
         this.assignRollMode(card);
-        this.attachModValues(card, enemy.level);
+        this.attachModValues(card, enemy.level, rich);
         return card;
       }
-      // Enemy has no pulse/vortex: degrade to a legendary mod roll.
-      return this.rollModdedCard(enemy, skill, 4);
+      // Enemy has no pulse/vortex: degrade to an epic mod roll.
+      return this.rollModdedCard(enemy, skill, 3, rich);
     }
 
-    // Mod count from rarity: uncommon 1, rare 2, epic 3, legendary 4.
-    const modCount =
-      rarity === "uncommon"
-        ? 1
-        : rarity === "rare"
-          ? 2
-          : rarity === "epic"
-            ? 3
-            : 4;
-    return this.rollModdedCard(enemy, skill, modCount);
+    const modCount = { common: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4 }[rarity];
+    return this.rollModdedCard(enemy, skill, modCount, rich);
   }
 
   /**
@@ -200,6 +194,7 @@ export class LootSystem {
     enemy: Enemy,
     skill: SkillId,
     modCount: number,
+    rich: boolean,
   ): CardInstance {
     const card = new CardInstance();
     card.skill = skill;
@@ -231,23 +226,21 @@ export class LootSystem {
     card.modIds = new ArraySchema<string>(...mods);
     card.rarity = rarityForModCount(prefixes, suffixes, false);
     this.assignRollMode(card);
-    this.attachModValues(card, enemy.level);
+    this.attachModValues(card, enemy.level, rich);
     return card;
   }
 
   /**
    * Rarity roll pipeline.
    *
-   * finalWeight(r) = base + (RARITY_LEVEL_BONUS * max(0, level-1))
-   *                + GLOBAL_RARITY_BIAS[r]
+   * finalWeight(r) = base + RARITY_PER_LEVEL[r] * max(0, level-1)
    *                + ctx.rarityBias[r]
    * Floored at 0 so a strong bias on one bucket cannot make negatives on
    * another (rare with no bias against still gets the level/global bonus).
    */
   private rollRarity(level: number): Rarity {
     const w = CARD_DROP.RARITY_WEIGHTS;
-    const levelBonus = CARD_DROP.RARITY_LEVEL_BONUS * Math.max(0, level - 1);
-    const bias = CARD_DROP.GLOBAL_RARITY_BIAS;
+    const above = Math.max(0, level - 1);
     const order: Rarity[] = [
       "unique",
       "legendary",
@@ -267,7 +260,7 @@ export class LootSystem {
     let total = 0;
     for (const k of order) {
       const v =
-        w[k] + levelBonus + (bias[k] ?? 0) + (this.ctx.rarityBias[k] ?? 0);
+        w[k] + CARD_DROP.RARITY_PER_LEVEL[k] * above + (this.ctx.rarityBias[k] ?? 0);
       weights[k] = Math.max(0, v);
       total += weights[k];
     }

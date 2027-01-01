@@ -1,4 +1,5 @@
 import { circleOverlapsSolid, moveCircleWithCollision } from "@client/maps/movement";
+import { BASH, bashCanCharge, inCone, SERVO, SWORD, swordHasWave } from "@server/config/weaponSkills";
 import type { RoomLike } from "./net/session";
 import { collisionWorld, MAPS, type MapBase } from "./render/map";
 import type { LandJson } from "./render/land";
@@ -9,7 +10,7 @@ export function demoMapId(): DemoMap {
   return id === "sump" || id === "breach" ? id : "cinder";
 }
 /** Kills before an elite. The server works out its own number. */
-const ELITE_AFTER = 12;
+const ELITE_AFTER = 24;
 
 /**
  * `?demo`: a stand-in room that runs in the browser, for looking at the art
@@ -29,7 +30,7 @@ export class DemoRoom implements RoomLike {
   private autoSlot = 0;
   private timer: ReturnType<typeof setInterval>;
   private brains = new Map<string, { next: number; swing: number; side: number }>();
-  private shots = new Map<string, { vx: number; vy: number; left: number; hit: Set<string> }>();
+  private shots = new Map<string, { vx: number; vy: number; left: number; hit: Set<string>; /** A sword's arc goes through everyone. */ arc?: boolean }>();
 
   constructor(mapId: DemoMap) {
     this.map = MAPS[mapId].data;
@@ -40,20 +41,69 @@ export class DemoRoom implements RoomLike {
     const empty = () => card("", 1, "common");
     this.state = {
       mapId, eliteKills: 0, eliteKillsNeeded: ELITE_AFTER, runInProgress: true, spawnGraceUntil: 0, exitUnlocked: false, eliteAlive: false, mapsCleared: 0, lobbyCode: "",
-      activeMapStats: new Map(), enemies: new Map(), projectiles: new Map(), skillCasts: new Map(), slams: new Map(), shockCasts: new Map(), vortexes: new Map(), groundCards: new Map(),
+      activeMapStats: new Map(), enemies: new Map(), projectiles: new Map(), skillCasts: new Map(), slams: new Map(), shockCasts: new Map(), servos: new Map(), vortexes: new Map(), groundCards: new Map(), chests: new Map(), zonesDone: [],
       players: new Map([["demo", {
-        x, y, tick: 0, displayName: "", maxHealth: 5000, currentHealth: 5000, shield: 1200, maxShield: 1200, shieldState: "full", moveSpeed: 170,
+        x, y, tick: 0, displayName: "", maxHealth: 5000, currentHealth: 5000, shield: 1200, maxShield: 1200, shieldState: "full", moveSpeed: 165,
         attack: 220, critRate: 0.25, critDamage: 1.8, defence: 0.1, shockUntil: 0, invincibleUntil: 0, level: 12, currentXp: 340, xpToLevelUp: 900, skillPoints: 3,
         slotCooldownEndsAt: [0, 0, 0, 0, 0], slotHealKills: [0, 0, 0, 0, 0], hitSeq: 0, shieldCardLevel: 1, currentMapId: mapId,
         equippedSlots: [card("bolter", 7, "epic", ["inc_crit_rate"], [0.12]), card("shock", 6, "rare", ["inc_atk_damage"], [0.08]), card("dash", 3, "uncommon"), card("slam", 4, "legendary", ["inc_aoe", "inc_cooldown"], [0.1, 0.05]), card("vortex", 6, "exotic", ["wide_sweep"], [0])],
-        inventorySlots: [card("claw", 6, "rare", ["inc_crit_damage"], [0.4]), card("pulse", 6, "epic"), card("heal", 5, "common"), ...Array.from({ length: 17 }, empty)],
+        inventorySlots: [card("claw", 6, "rare", ["inc_crit_damage"], [0.4]), card("pulse", 6, "epic"), card("heal", 5, "common"), card("sword", 6, "epic"), card("bash", 6, "legendary"), card("servo", 5, "exotic"), ...Array.from({ length: 14 }, empty)],
       }]]),
     };
+    // ?demo&cards=sword,bash,servo puts these in the hand
+    (new URLSearchParams(location.search).get("cards")?.split(",") ?? []).slice(0, 5).forEach((skill, i) => { this.me.equippedSlots[i] = card(skill, 7, "epic"); });
+    this.putChest(260);
+    if (new URLSearchParams(location.search).has("ally")) this.state.players.set("ally", {
+      ...this.me, displayName: "Brother Cassian", x: x + 90, y: y + 40, currentHealth: 0, maxHealth: 2200, shield: 0, equippedSlots: [], inventorySlots: [], slotCooldownEndsAt: [], slotHealKills: [], knocked: true, aegis: 0, aegisMax: 0, aegisEndsAt: 0, downUntil: Date.now() + 60000,
+    });
     this.timer = setInterval(() => this.tick(1 / 60), 1000 / 60);
   }
 
+  /** A chest this far from the player, and its guards. */
+  private putChest(far: number): void {
+    const p = this.me;
+    for (let i = 0; i < 200; i++) {
+      const a = i < 8 ? i * 0.8 : Math.random() * 6.28;
+      const [x, y] = [p.x + Math.cos(a) * far, p.y + Math.sin(a) * far];
+      if (x < 200 || y < 200 || x > this.map.widthPx - 200 || y > this.map.heightPx - 200 || circleOverlapsSolid(x, y, 90, this.world)) continue;
+      this.state.chests.set(this.id("chest"), { x, y, opened: false, xp: 0 });
+      for (let k = 0; k < 5; k++) this.spawn("orck", false, { x: x + Math.cos(k * 1.26) * 90, y: y + Math.sin(k * 1.26) * 70 });
+      return;
+    }
+  }
+  private openChests(): void {
+    const p = this.me;
+    for (const c of [...this.state.chests.values()]) {
+      if (c.opened || Math.hypot(p.x - c.x, p.y - c.y) > 44) continue;
+      Object.assign(c, { opened: true, xp: 300 });
+      p.currentXp = Math.min(p.xpToLevelUp - 1, p.currentXp + 300);
+      [["bolter", 9, "legendary"], ["claw", 5, "rare"], ["slam", 6, "epic"]].forEach(([skill, level, rarity], i) => {
+        const a = Math.PI * (0.94 - 0.44 * i);
+        const at = moveCircleWithCollision(c.x, c.y, Math.cos(a) * 84, Math.sin(a) * 84, 12, this.world);
+        this.drop(at.x, at.y, { skill, level, rarity, modIds: ["inc_atk_damage", "inc_crit_rate"], modValues: [0.14, 0.09] }, 1500);
+      });
+      setTimeout(() => this.putChest(520), 4000);
+    }
+  }
+
+  /** `?demo&ally`: a teammate who keeps going down, to look at the revive. */
+  private helpAlly(now: number): void {
+    const a = this.state.players.get("ally");
+    if (!a) return;
+    if (!a.knocked) { if (now > a.fallsAt) Object.assign(a, { knocked: true, currentHealth: 0, downUntil: now + 60000 }); return; }
+    if (!a.aegisEndsAt) return;
+    if (Math.random() < 0.02 && [...this.state.enemies.values()].some((e: any) => Math.hypot(e.x - a.x, e.y - a.y) < 320)) {
+      const dmg = 120 + Math.round(Math.random() * 200);
+      Object.assign(a, { aegis: a.aegis - dmg, lastHitDamage: dmg, lastHitCrit: false, hitSeq: a.hitSeq + 1 });
+    }
+    if (a.aegis <= 0) Object.assign(a, { aegis: 0, aegisEndsAt: 0 });
+    else if (now > a.aegisEndsAt) Object.assign(a, { knocked: false, aegis: 0, aegisEndsAt: 0, currentHealth: a.maxHealth / 2, fallsAt: now + 6000 });
+  }
+
   private get me(): any { return this.state.players.get("demo"); }
-  onMessage(): void {}
+  private charge: { left: number; angle: number; level: number } | null = null;
+  private heard = new Map<string, (m: any) => void>();
+  onMessage(type: string, run: (m: any) => void): void { this.heard.set(type, run); }
   onLeave(): void {}
   async leave(): Promise<void> { clearInterval(this.timer); }
 
@@ -65,17 +115,33 @@ export class DemoRoom implements RoomLike {
       const dx = +!!m.right - +!!m.left;
       const dy = +!!m.down - +!!m.up;
       const k = ((dx && dy ? Math.SQRT1_2 : 1) * p.moveSpeed) / 60;
-      const r = moveCircleWithCollision(p.x, p.y, dx * k, dy * k, 10, this.world);
-      Object.assign(p, r, { tick: m.tick });
+      let [vx, vy] = [dx * k, dy * k];
+      const c = this.charge;
+      if (c && m.run !== undefined) {
+        const far = Math.min(c.left, BASH.CHARGE_SPEED / 60);
+        c.left -= far;
+        c.angle = m.run;
+        [vx, vy] = [Math.cos(m.run) * far, Math.sin(m.run) * far];
+      }
+      Object.assign(p, moveCircleWithCollision(p.x, p.y, vx, vy, 10, this.world), { tick: m.tick });
+      if (c && (m.run === undefined || c.left <= 0)) { this.charge = null; p.charging = false; this.bash(p, c.angle, c.level, "player"); }
     } else if (type === 1) {
       this.lastInput = Date.now();
-      this.cast(m.slot, m.angle);
+      this.cast(m.slot, m.angle, m.hold);
+    } else if (type === 24) {
+      const a = this.state.players.get("ally");
+      if (a?.knocked && !a.aegisEndsAt) Object.assign(a, { aegis: 3300, aegisMax: 3300, aegisEndsAt: Date.now() + 5000 });
     } else if (type === 6 && p.skillPoints > 0) p.skillPoints--;
     else if (type === 7 && p.skillPoints > 0) { p.skillPoints--; p.equippedSlots[m.slot].level++; }
     else if (type === 11 || type === 17) {
       const g = this.state.groundCards.get(m.cardId);
       const [list, i] = type === 11 ? [p.equippedSlots, m.slot] : [p.inventorySlots, m.inv];
-      if (g && !list[i].skill) { list[i] = g.card; this.state.groundCards.delete(m.cardId); }
+      const free = p.inventorySlots.findIndex((c: any) => !c.skill);
+      if (g && (!list[i].skill || (m.stash && free >= 0))) {
+        if (list[i].skill) p.inventorySlots[free] = list[i];
+        list[i] = g.card;
+        this.state.groundCards.delete(m.cardId);
+      }
     } else if (type === 13) p.equippedSlots.splice(m.to, 0, p.equippedSlots.splice(m.from, 1)[0]); // moves in, the others shift, as on the server
     else if (type === 14 || type === 19) this.swap(p.equippedSlots, m.slot, p.inventorySlots, m.inv);
     else if (type === 15) this.swap(p.inventorySlots, m.inv, p.equippedSlots, m.slot);
@@ -95,16 +161,16 @@ export class DemoRoom implements RoomLike {
     setTimeout(() => map.delete(id), ms);
   }
 
-  private drop(x: number, y: number, card: any): void {
-    this.state.groundCards.set(this.id("g"), { skill: card.skill, level: card.level, x, y, pickupLockUntil: Date.now() + 500, card });
+  private drop(x: number, y: number, card: any, lock = 500): void {
+    this.state.groundCards.set(this.id("g"), { skill: card.skill, level: card.level, x, y, pickupLockUntil: Date.now() + lock, card });
   }
 
-  private spawn(typeId: string, isElite: boolean): void {
+  private spawn(typeId: string, isElite: boolean, at?: { x: number; y: number }): void {
     const p = this.me;
     for (let i = 0; i < 40; i++) {
       const a = Math.random() * 6.28;
       const d = 210 + Math.random() * 130;
-      const [x, y] = [p.x + Math.cos(a) * d, p.y + Math.sin(a) * d * 0.7];
+      const [x, y] = at && i === 0 ? [at.x, at.y] : [p.x + Math.cos(a) * d, p.y + Math.sin(a) * d * 0.7];
       if (x < 60 || y < 60 || x > this.map.widthPx - 60 || y > this.map.heightPx - 60 || circleOverlapsSolid(x, y, 24, this.world)) continue;
       // Whoever the nearest zone raises, as on the server
       const near = [...this.land.zones].sort((c, b) => Math.hypot(c.x - x, c.y - y) - Math.hypot(b.x - x, b.y - y))[0];
@@ -134,22 +200,83 @@ export class DemoRoom implements RoomLike {
     else if (!this.state.eliteAlive) this.state.eliteKills = Math.min(ELITE_AFTER, this.state.eliteKills + 1);
     if (e.isElite || Math.random() < 0.35) {
       const skills = ["bolter", "claw", "slam", "pulse", "heal", "shield"];
-      const rarities = e.isElite ? ["legendary", "exotic"] : ["common", "uncommon", "rare", "epic"];
       const any = <T>(a: T[]) => a[Math.floor(Math.random() * a.length)];
-      this.drop(e.x, e.y + 14, { skill: any(skills), level: 1 + Math.floor(Math.random() * 7), rarity: any(rarities), modIds: ["inc_atk_damage"], modValues: [0.07] });
-      if (this.state.groundCards.size > 4) this.state.groundCards.delete(this.state.groundCards.keys().next().value);
+      const card = (rarity: string) => ({ skill: any(skills), level: 1 + Math.floor(Math.random() * 7), rarity, modIds: ["inc_atk_damage"], modValues: [0.07] });
+      const turn = Math.random() * 6.28;
+      if (e.isElite) ["epic", "rare", "epic", "rare", "legendary"].forEach((rarity, i) => {
+        const at = moveCircleWithCollision(e.x, e.y, Math.cos(turn + i * 1.257) * 84, Math.sin(turn + i * 1.257) * 84, 12, this.world);
+        this.drop(at.x, at.y, card(rarity), 1500);
+      });
+      else this.drop(e.x, e.y + 14, card(any(["uncommon", "rare", "rare", "epic"])));
+      if (this.state.groundCards.size > 9) this.state.groundCards.delete(this.state.groundCards.keys().next().value);
     }
   }
   private around(x: number, y: number, r: number, mult: number, test = (_: any) => true): void {
     for (const [id, e] of [...this.state.enemies]) if (Math.hypot(e.x - x, e.y - y) < r + 16 && test(e)) this.hurt(id, e, mult);
   }
 
-  private cast(slot: number, angle: number): void {
+  private strike(dmg: number): void {
+    const p = this.me;
+    const soak = Math.min(p.shield, dmg);
+    p.shield -= soak;
+    p.currentHealth = Math.max(600, p.currentHealth - (dmg - soak));
+    Object.assign(p, { lastHitDamage: dmg, lastHitCrit: false, lastHitShielded: soak > 0, hitSeq: p.hitSeq + 1 });
+  }
+  private sword(by: any, angle: number, level: number, faction: string): void {
+    const s = this.state;
+    const cone = (t: any) => inCone(by.x, by.y, angle, SWORD.halfAngle(level), SWORD.range(level), t.x, t.y, 14);
+    this.brief(s.skillCasts, { x: by.x, y: by.y, skillId: "sword", angle, level, faction, range: SWORD.range(level) }, 400);
+    if (faction === "enemy") { if (cone(this.me)) this.strike(110); }
+    else for (const [id, e] of [...s.enemies]) if (cone(e)) this.hurt(id, e, 1.4);
+    if (!swordHasWave(level)) return;
+    const id = this.id("wave");
+    s.projectiles.set(id, { x: by.x + Math.cos(angle) * 40, y: by.y + Math.sin(angle) * 40, skillId: "sword", level, colorTier: "blue", faction });
+    this.shots.set(id, { vx: Math.cos(angle) * SWORD.WAVE_SPEED, vy: Math.sin(angle) * SWORD.WAVE_SPEED, left: SWORD.waveRange(level) / SWORD.WAVE_SPEED, hit: new Set(), arc: true });
+  }
+  private bash(by: any, angle: number, level: number, faction: string): void {
+    const s = this.state;
+    const cone = (t: any) => inCone(by.x, by.y, angle, BASH.halfAngle(level), BASH.range(level), t.x, t.y, 14);
+    this.brief(s.skillCasts, { x: by.x, y: by.y, skillId: "bash", angle, level, faction, range: BASH.range(level) }, 400);
+    for (const [id, o] of this.shots) {
+      const p = s.projectiles.get(id);
+      if (p.faction !== faction && cone(p)) { Object.assign(o, { vx: -o.vx, vy: -o.vy, left: 0.7 }); p.faction = faction; }
+    }
+    if (faction === "enemy") { if (cone(this.me)) this.strike(160); return; }
+    for (const [id, e] of [...s.enemies]) {
+      if (!cone(e)) continue;
+      const a = Math.atan2(e.y - by.y, e.x - by.x);
+      if (!e.isElite) Object.assign(e, moveCircleWithCollision(e.x, e.y, Math.cos(a) * 70, Math.sin(a) * 70, 12, this.world));
+      this.hurt(id, e, 2);
+    }
+  }
+  /** Servo laser of the player (key "demo") or of an enemy. */
+  private servo(key: string, level: number, faction: string, target: () => any, hit: () => void): void {
+    const s = this.state;
+    const at = target();
+    if (!at || s.servos.has(key)) return;
+    const enemy = faction === "enemy";
+    const v = { faction, level, count: enemy ? SERVO.ENEMY_COUNT : SERVO.count(level), firing: false, volley: 0, blocked: false, tx: at.x, ty: at.y };
+    s.servos.set(key, v);
+    const begin = Date.now() + (enemy ? SERVO.ENEMY_GATHER_SECONDS : SERVO.GATHER_SECONDS) * 1000;
+    const t = setInterval(() => {
+      const to = target();
+      if (!to || v.volley > SERVO.VOLLEYS || (enemy && !s.enemies.has(key))) { clearInterval(t); s.servos.delete(key); return; }
+      [v.tx, v.ty] = [to.x, to.y];
+      if (Date.now() < begin + v.volley * SERVO.VOLLEY_SECONDS * 1000) return;
+      v.firing = true;
+      if (++v.volley <= SERVO.VOLLEYS) hit();
+    }, 16);
+  }
+
+  private cast(slot: number, angle: number, hold = false): void {
     const p = this.me;
     const { skill, level } = p.equippedSlots[slot] ?? {};
     const now = Date.now();
     if (!skill || p.slotCooldownEndsAt[slot] > now) return;
-    const cd: Record<string, number> = { bolter: 230, shock: 900, dash: 1600, slam: 2600, vortex: 6000, claw: 450, pulse: 3000, heal: 4000 };
+    const cd: Record<string, number> = { bolter: 250, shock: 350, dash: 1800, slam: 1000, vortex: 4000, claw: 250, pulse: 2500, heal: 6000, sword: SWORD.cooldown * 1000, bash: BASH.cooldown * 1000, servo: SERVO.cooldown * 1000 };
+    if (this.charge) return;
+    const mark = skill === "servo" ? [...this.state.enemies].filter(([, e]: any) => Math.hypot(e.x - p.x, e.y - p.y) < SERVO.range(level)).sort(([, a]: any, [, b]: any) => Math.cos(Math.atan2(b.y - p.y, b.x - p.x) - angle) - Math.cos(Math.atan2(a.y - p.y, a.x - p.x) - angle))[0]?.[0] : "";
+    if (skill === "servo" && !mark) return this.heard.get("noTarget")?.({ slot });
     p.slotCooldownEndsAt[slot] = now + (cd[skill] ?? 1000);
     const [cx, cy] = [Math.cos(angle), Math.sin(angle)];
     const s = this.state;
@@ -158,7 +285,12 @@ export class DemoRoom implements RoomLike {
       const id = this.id("p");
       s.projectiles.set(id, { x: p.x + cx * 34, y: p.y + cy * 34, skillId: skill, level, colorTier: level >= 7 ? "purple" : level >= 4 ? "blue" : "yellow", faction: "player" });
       this.shots.set(id, { vx: cx * 620, vy: cy * 620, left: 0.75, hit: new Set() });
-    } else if (skill === "claw") {
+    } else if (skill === "sword") this.sword(p, angle, level, "player");
+    else if (skill === "bash") {
+      if (hold && bashCanCharge(level)) { this.charge = { left: BASH.chargeRange(level), angle, level }; p.charging = true; }
+      else this.bash(p, angle, level, "player");
+    } else if (skill === "servo") this.servo("demo", level, "player", () => s.enemies.get(mark), () => this.hurt(mark!, s.enemies.get(mark), 0.8));
+    else if (skill === "claw") {
       cast({ range: 86 });
       this.around(p.x, p.y, 86, 1.6, (e) => Math.cos(Math.atan2(e.y - p.y, e.x - p.x) - angle) > 0.6);
     } else if (skill === "pulse") {
@@ -204,9 +336,12 @@ export class DemoRoom implements RoomLike {
     const p = this.me;
     const now = Date.now();
     const s = this.state;
-    if (s.enemies.size < 4) {
+    this.openChests();
+    this.helpAlly(now);
+    this.land.zones.forEach((z, i) => { if (!s.zonesDone.includes(i) && Math.abs(z.x - p.x) < 640 && Math.abs(z.y - p.y) < 360) s.zonesDone.push(i); });
+    if (s.enemies.size < 5) {
       const types = ["orck", "tyranid", "tau", "mechanicus", "caster", "tyranid"];
-      for (let i = 0; i < 6; i++) this.spawn(types[i], false);
+      for (let i = 0; i < 9; i++) this.spawn(types[i % 6], false);
     }
     if (s.eliteKills >= ELITE_AFTER && ![...s.enemies.values()].some((e: any) => e.isElite)) this.spawn("orck", true);
     s.eliteAlive = [...s.enemies.values()].some((e: any) => e.isElite);
@@ -218,7 +353,14 @@ export class DemoRoom implements RoomLike {
       b.left -= dt;
       o.x += b.vx * dt;
       o.y += b.vy * dt;
-      const hit = [...s.enemies].find(([, e]: any) => Math.hypot(e.x - o.x, e.y - o.y) < (e.isElite ? 38 : 24)) as any;
+      if (o.faction === "enemy") {
+        const met = Math.hypot(p.x - o.x, p.y - o.y) < (b.arc ? 40 : 20) && !b.hit.has("demo");
+        if (met) { b.hit.add("demo"); this.strike(70); }
+        if ((met && !b.arc) || b.left <= 0 || circleOverlapsSolid(o.x, o.y, 3, this.world)) { this.shots.delete(id); s.projectiles.delete(id); }
+        continue;
+      }
+      if (b.arc) for (const [eid, e] of [...s.enemies]) if (!b.hit.has(eid) && Math.hypot(e.x - o.x, e.y - o.y) < 46) { b.hit.add(eid); this.hurt(eid, e, 0.8); }
+      const hit = !b.arc && [...s.enemies].find(([, e]: any) => Math.hypot(e.x - o.x, e.y - o.y) < (e.isElite ? 38 : 24)) as any;
       if (hit) this.hurt(hit[0], hit[1], 1);
       if (hit || b.left <= 0 || circleOverlapsSolid(o.x, o.y, 3, this.world)) { this.shots.delete(id); s.projectiles.delete(id); }
     }
@@ -230,6 +372,7 @@ export class DemoRoom implements RoomLike {
       if (e.attacking) {
         if (now > b.swing) {
           e.attacking = false;
+          if (["chaos", "necron"].includes(e.typeId)) continue;
           if (d < (melee ? 90 : 340)) {
             const dmg = 60 + Math.round(Math.random() * 90);
             const soak = Math.min(p.shield, dmg);
@@ -245,6 +388,19 @@ export class DemoRoom implements RoomLike {
         e.attacking = true;
         b.swing = now + 420;
         b.next = now + 1900 + Math.random() * 1600;
+        // What the two invaders do is worth looking at, so they really do it
+        const at = Math.atan2(p.y - e.y, p.x - e.x);
+        if (e.typeId === "chaos") Math.random() < 0.65 ? this.sword(e, at, Math.random() < 0.4 ? 6 : 2, "enemy") : this.bash(e, at, 3, "enemy");
+        else if (e.typeId === "necron") {
+          const way = Math.random();
+          if (way < 0.35) this.servo(id, e.level, "enemy", () => p, () => this.strike(45));
+          else if (way < 0.5) this.brief(s.skillCasts, { x: e.x, y: e.y, skillId: "pulse", angle: 0, level: 3, faction: "enemy", range: 105 }, 400);
+          else {
+            const shot = this.id("p");
+            s.projectiles.set(shot, { x: e.x + Math.cos(at) * 34, y: e.y + Math.sin(at) * 34, skillId: "bolter", level: 1, colorTier: "yellow", faction: "enemy" });
+            this.shots.set(shot, { vx: Math.cos(at) * 420, vy: Math.sin(at) * 420, left: 0.9, hit: new Set() });
+          }
+        }
         continue;
       }
       const want = melee ? 52 : 180;

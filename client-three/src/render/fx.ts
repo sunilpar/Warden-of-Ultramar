@@ -5,7 +5,7 @@ import { BLEND, COMMON, LAYER, shared } from "./glsl";
 /** Drawn shapes. The number selects the branch in the shader. */
 export const Kind = {
   star: 0, ring: 1, slash: 2, vortex: 3, puff: 4, tracer: 5, splat: 6,
-  crack: 7, beam: 8, streaks: 9, plus: 10, shard: 11, cone: 12,
+  crack: 7, beam: 8, streaks: 9, plus: 10, shard: 11, cone: 12, dome: 13, cut: 14, arc: 15,
 } as const;
 export type KindId = (typeof Kind)[keyof typeof Kind];
 
@@ -181,6 +181,60 @@ void main() {
   if (uImpact > 0.5) a2 = 0.0;
   gl_FragColor = vec4(uA * a2, a2);
   return;
+#elif KIND == 13 // half-dome of golden light over the ground. uArc is its health: it dims and cracks
+  float y = p.y + 0.72;                 // 0 on the ground line
+  float round_ = y > 0.0 ? y / 1.66 : -y / 0.24;
+  float R = length(vec2(p.x / 0.94, round_));
+  float in_ = 1.0 - smoothstep(0.985, 1.0, R);
+  // Plates of light that follow the curve
+  float bulge = 1.0 / sqrt(max(0.08, 1.0 - R * R * 0.9));
+  vec2 g = vec2(p.x, y) * 5.2 * mix(1.0, bulge, 0.35);
+  g.x += 0.5 * mod(floor(g.y), 2.0);
+  vec2 q = abs(fract(g) - 0.5);
+  float seam = smoothstep(0.42, 0.47, max(q.x, q.y));
+  float rim = smoothstep(0.8, 0.99, R);
+  float sweep = exp(-pow((y - fract(t * 4.0) * 2.4 + 0.2) * 7.0, 2.0));
+  float weak = 1.0 - uArc;
+  float crackle = abs(noise(p * 4.5 + uSeed) - 0.5) + abs(noise(p * 11.0 + uSeed) - 0.5) * 0.25;
+  float crack = (1.0 - smoothstep(0.012, 0.03, crackle)) * step(0.12, weak) * step(noise(p * 1.3 + 9.0), weak * 1.25);
+  float a3 = in_ * (0.17 + 0.26 * seam + 0.75 * rim + 0.4 * sweep) * mix(0.6, 1.0, uArc) * uAlpha;
+  vec3 c3 = mix(uB, uA, clamp(rim + sweep + seam * 0.5, 0.0, 1.0));
+  c3 = mix(c3, vec3(1.0, 0.98, 0.9), crack);
+  a3 = max(a3, in_ * crack * 0.9 * uAlpha);
+  if (uImpact > 0.5) a3 = 0.0;
+  gl_FragColor = vec4(c3 * a3, a3 * 0.7);
+  return;
+#elif KIND == 14 // sword: one broad cut. 1.0 is the real reach, uArc the real half angle
+  float go = 1.0 - pow(1.0 - min(t * 2.0, 1.0), 2.0);
+  float lead = mix(-uArc, uArc, go);
+  float trail = mix(-uArc, uArc * 1.05, smoothstep(0.3, 1.0, t));
+  float k = clamp((a - trail) / max(0.05, lead - trail), 0.0, 1.0); // 0 at the tail, 1 at the blade
+  float torn = (noise(vec2(a * 9.0, uSeed)) - 0.5) * 0.1 + (noise(vec2(a * 30.0, uSeed + 4.0)) - 0.5) * 0.05;
+  float wide = 0.5 * pow(k, 0.8) * (1.0 - pow(k, 14.0)) + 0.01;
+  float rim = 0.97 - 0.03 * (1.0 - k);
+  d = max(max(r - rim, rim - wide + torn - r), max(a - lead, trail - a) * r);
+  float depth = (rim - r) / max(wide, 0.02);
+  fill = depth < 0.3 ? vec3(0.97, 1.0, 1.0) : depth < 0.68 + torn * 2.0 ? uA : uB;
+  // Loose strokes that follow the blade
+  for (int i = 0; i < 3; i++) {
+    float f = float(i);
+    float ri = rim - wide - 0.07 - f * 0.085;
+    float s = max(abs(r - ri) - 0.016 * k, max(a - lead + 0.15 * f, trail + 0.1 * f - a) * r);
+    if (s < d) { d = s; fill = uA; }
+  }
+#elif KIND == 15 // the arc that flies on, toward +x. uArc is how much of its strength is left
+  vec2 q = p + vec2(0.12 * sin(p.y * 9.0 + uT * 60.0) * 0.12, 0.0);
+  float front = length(q - vec2(-0.35, 0.0)) - 0.97;
+  float back = length(q - vec2(mix(-0.56, -0.92, uArc), 0.0)) - mix(0.99, 1.1, uArc);
+  float rag = (noise(vec2(p.y * 7.0 + uSeed, t * 40.0)) - 0.5) * 0.16;
+  d = max(front, -back + rag);
+  fill = front > -0.09 ? vec3(0.97, 1.0, 1.0) : front > -0.24 ? uA : uB;
+  for (int i = 0; i < 4; i++) { // torn off behind it
+    float f = float(i);
+    vec2 o = vec2(-0.2 - 0.5 * fract(r1(f) + t * 6.0), (r1(f + 3.0) - 0.5) * 1.3);
+    float s = max(abs(p.y - o.y) - 0.022 * uArc, abs(p.x - o.x) - 0.2);
+    if (s < d) { d = s; fill = uA; }
+  }
 #endif
 
   float aa = max(fwidth(d), 0.0001);
@@ -279,7 +333,7 @@ export class FxLayer {
   /** One of each, out of sight, so their shaders can be built while the game loads. */
   warm(): void {
     // Enough of each for a busy fight, so none has to be made during one
-    const many: Partial<Record<KindId, number>> = { [Kind.shard]: 70, [Kind.puff]: 40, [Kind.tracer]: 30, [Kind.star]: 12, [Kind.streaks]: 12, [Kind.crack]: 12, [Kind.splat]: 14 };
+    const many: Partial<Record<KindId, number>> = { [Kind.shard]: 110, [Kind.puff]: 40, [Kind.tracer]: 30, [Kind.star]: 12, [Kind.streaks]: 12, [Kind.crack]: 12, [Kind.splat]: 14 };
     for (const kind of Object.values(Kind)) for (let i = 0; i < (many[kind] ?? 5); i++) this.spawn(kind, { x: -9999, y: -9999, size: 1, life: 0.01 });
     this.bolt(-9999, -9999, -9990, -9990, 0xffffff, 0.01);
   }

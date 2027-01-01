@@ -10,11 +10,11 @@ It replaces, for this client, the 300-page *Hand-Inked Comic Book 2D Art Product
 |---|---|
 | Choose the frontend | `FRONTEND=phaser` or `FRONTEND=three` in the root `.env`, then `npm start` in `client/` |
 | One run only (PowerShell) | `$env:FRONTEND='three'; npm start` in `client/` (stays set until that terminal closes) |
-| Look at the art without a server | open `http://localhost:1234/?demo`, or `?demo=breach` for the second map |
+| Look at the art without a server | open `http://localhost:1234/?demo`, or `?demo=breach` for the second map. `?demo&ally` adds a knocked teammate, to look at the revive |
 | Type check, build | `npm run typecheck`, `npm run build` in `client-three/` |
 | Pack a character after editing its `.aseprite` file | `npm run figures -- player --pack` in `client-three/` |
 | Rebuild the painted maps | `npm run maps` in `client-three/` |
-| Redraw the lobby, the card sheet, the map 2 tiles | `npm run lobby`, `npm run cards`, `npm run art` in `client-three/` |
+| Redraw the lobby with the loading picture, the card sheet, the map 2 tiles | `npm run lobby`, `npm run cards`, `npm run art` in `client-three/` |
 | Pack the cards after editing `art-src/cards.aseprite` | `npm run cards -- --pack` in `client-three/`. Without `--pack` it redraws them and overwrites your edits |
 | Look for stutter, without a server | `npm run bench` in `client-three/` |
 | Take screenshots of the running game | `node tools/look.mjs` in `client-three/` (see the top of the file) |
@@ -22,16 +22,19 @@ It replaces, for this client, the 300-page *Hand-Inked Comic Book 2D Art Product
 
 Run `npm install` in `client-three/` once. It needs `client/` beside it, because it imports the shared map, movement and card files from there.
 
-`?demo` plays by itself until you press a key. Its damage and enemy behaviour are made up; use it to judge the look, not the balance.
+`?demo` plays by itself until you press a key. `?demo=breach&cards=sword,bash,servo` puts those cards in your hand. Its damage and enemy behaviour are made up; use it to judge the look, not the balance.
 
 | Keyboard and mouse | Xbox controller | Action |
 |---|---|---|
-| WASD, mouse | Left stick, right stick | Move (eight directions), aim |
+| WASD, mouse | Left stick, right stick | Move (eight directions), aim. With the right stick at rest the game aims, as on phones: at the nearest enemy where you walk, else the nearest one. A dash then goes where you walk |
 | Left button, right button, Space, 1, 2 | RB, RT, B, X, Y | Card slots (hold to repeat) |
-| E | A | Pick up the nearest card. E fills an empty slot first, A puts it in the inventory |
-| Hover a card on the ground for 0.4 s | | Read it. While it is open: right click puts it in the inventory, left click takes or drags it. Before that, clicks still shoot |
+| E | A | Next to a knocked teammate: revive. Else take the card being read, else the nearest. E on a card nobody reads fills an empty slot first |
+| F, then a slot key or a click on a slot | D-pad up, then D-pad left or right, then A | Equip the card being read. The replaced card goes to the inventory. Esc, right click or B cancels |
+| Hover a card on the ground for 0.4 s | Stand near it | Read it under the minimap, with buttons to equip and to take it. It stays open while the mouse goes there. Right click on the card takes it, left click picks it up to place it |
+| Q (Shift+Q back), or the arrows on the card | D-pad left, right | Read the next card nearby, without pointing at it or walking there. With a mouse it closes after 6 s, or when you hold fire |
 | I, C | Menu (≡), View (⧉) | Inventory, character |
 | X, or click beside the window | B | Close the inventory or character window |
+| Hold the key of a Shield Bash, level 5 or more | The same | Run behind the shield, steered by the aim, and strike at the end or on letting go |
 | Click a card | D-pad or left stick, A | Equip or discard; B goes back |
 | Enter, or click a sign | A play, Y co-op, X load out | Lobby. Typing a room code needs a keyboard |
 | L | | Style panel: outline, hatching, halftone, impact frames, shake, grade |
@@ -44,12 +47,16 @@ Any touch switches to the touch layout; a mouse, key or controller switches back
 
 | Touch | Action |
 |---|---|
-| Left thumb in the circle at the bottom left | Move, and aim: at the nearest enemy in that direction, else the nearest one, else straight ahead |
+| Left thumb anywhere on the left 40% of the screen | The stick comes to the thumb. Loot and lobby signs under the finger go first. Move, and aim: at the nearest enemy in that direction, else the nearest one, else straight ahead |
 | Tap a card in the row at the bottom right | Use it with that aim. A dash goes where you walk |
 | Hold a card, drag off it, let go | Aim it yourself. It goes off when you let go; drag back onto the card to leave the aim to the game |
-| Tap loot beside you | Into the inventory, at once. Resting the finger on it shows its details; letting go still takes it. Or drag it to the bag button, an open bag or a card |
-| Bag and person, on the rim of the minimap | Inventory, character. The same button closes it |
-| Two fingers outside that circle, spread or pinched | Full screen, or back. After pinching out of it, Play no longer turns it on. iPhones have no full screen for pages |
+| Rest a finger on a Shield Bash, level 5 or more | Run behind the shield. Drag to steer, let go to strike. A tap strikes at once |
+| Tap loot | Read it under the minimap. Standing on loot does the same when no enemy is near. **Equip now** puts it in your hand: tap the card to replace. Loot can also be dragged to the bag button, an open bag or a card |
+| Slide the loot card left or right | The next or previous card nearby. The card being read has a bright edge in the world |
+| Hold the loot card | All its numbers, and how it compares with yours, until you let go. Otherwise it only says Better, Mixed, Weaker or New card |
+| Revive, under a knocked teammate | Raise the Aegis |
+| Bag and person, on the rim of the minimap | Inventory, character. The same button closes it. A beating number on the person: skill points to spend |
+| Two fingers beside the stick, spread or pinched | Full screen, or back. After pinching out of it, Play no longer turns it on. iPhones have no full screen for pages |
 | With the inventory open | Tap a card to equip or discard it, drag it to a place, hold it to read it |
 
 `src/input/touch.ts` reads the fingers. The cards are the HUD's own slot row, moved by the `.touch` rules in `src/style.css`. Phones (`src/device.ts`) load the large sheets and maps at half size.
@@ -66,7 +73,18 @@ The lobby's Load out sign opens a window with every skill as a level 1 card. The
 
 ### Minimap
 
-`src/ui/minimap.ts`: you in the middle, players green, enemies red, elites larger. It reaches 820 world units; friends further away wait at the rim. Top right on every device.
+`src/ui/minimap.ts`: you in the middle, players green, enemies red, the elite an orange skull, chests gold, the open exit a green ship. It reaches 820 world units. Everything further away waits at the rim, in its direction, also the zones whose enemies have not appeared yet (`zonesDone`). Top right on every device.
+
+### Loot and chests
+
+- `src/ui/lootcard.ts`: the panel under the minimap, upright on every device. It shows only what changes against your best card of the same skill: gains in green, losses small in red, and a verdict (Better, Weaker, Mixed). On phones it is a short version that fits between the minimap and the hand. **The hand never moves and nothing may cover it**, also not the card being carried.
+- `compareCards` in `src/ui/facts.ts` works that out with the server's numbers and leaves out bonuses the server ignores for a skill, such as area on a bolter. If the server changes which skills use a bonus, change `DAMAGE_MOD` and `AREA_MOD` there.
+- `src/ui/cards.ts`: all dragging, also `carry()`, the card in hand after Equip now.
+- `src/game/chests.ts`: draws chests and the opening. Cards the server drops beside a chest that just opened fly out of it one by one; the XP follows as blue sparks. A dying elite does the same without a chest (`pinata`).
+- `src/game/nearby.ts`: which loot can be browsed. It floods the ground around the player, so a card behind a wall or across lava counts only if the walk to it is at most 400 units (`BROWSE_RANGE` in `main.ts`).
+- `src/game/aegis.ts`: the revive dome. Two drawings, one behind and one in front of the player, with a pane of light between them (`Kind.dome` in `fx.ts`). The server owns its health and clock: see [MECHANICS.md](MECHANICS.md#knocked-and-revived).
+- `src/game/servos.ts`: servo-skulls and Necron constructs with their beams, each in one draw call. The server says who is the target and when a volley goes off.
+- `src/game/spikes.ts`: the slam. Rows of slanted rock follow the server's hit box at its real width and end in one great spike. Enemy slams have a red outline.
 
 ### Play from other PCs and phones
 
@@ -113,6 +131,8 @@ The browser reports a controller only after its first button press. The on-scree
 |---|---|---|
 | Characters and props | Drawn frame by frame by a small drawing studio, five directions each, mirrored for the other three | `tools/studio/` |
 | Volcanic ground | A shader paints rock, ash and grass from a small distance map **once, while loading**, into pictures of 2 pixels per world unit. Each frame only shows them, and adds moving lava and light | `src/render/land.ts`, `tools/build-maps.mjs` |
+| Lobby | One ready-lit picture. Lamps flicker, screens and flames pulse, and cut-outs of the same picture cover whoever walks behind them. Walls, signs, lamps and cut-outs are in `maps/volcano/hall.json`, which the server uses for rooms made with `maps: "volcano"`. Move things in `tools/studio/hall.js`, then `npm run lobby` | `src/render/hall.ts`, `tools/build-lobby.mjs` |
+| Loading screen | Its look is in `index.html`, tips and bar in `loading.ts`. It lies over the whole page, so banners can be rehearsed behind it unseen | `src/ui/loading.ts` |
 | Playable on a slow graphics card | After about a second of slow frames: every second frame on fast screens, then a lower resolution. It stays that way until you reload | `adapt` in `src/render/stage.ts` |
 | Cel shading on flat sprites | A second image per sheet stores the surface direction; light falls in flat steps | `src/render/sprite.ts` |
 | Outline with uneven weight | Distance to the silhouette, thicker on the shadow side, redrawn about 7 times a second | `src/render/sprite.ts` |
@@ -158,17 +178,23 @@ A new shader, picture or sprite freezes the game for a moment the first time it 
 | File in `client-three/` | What it is |
 |---|---|
 | `art-src/player.aseprite` | The main character: 390 frames, one tag per animation and direction (`walk_s` is down, `walk_n` is up) |
+| `art-src/player_arms.aseprite` | The main character with power sword and shield: `sword` 8, `bash` 7, `charge` 8. A second sheet, because the first is close to the largest size graphics cards take. `actors.ts` swaps them |
+| `art-src/servos.aseprite` | Servo-skull (`skull`) and Necron construct (`splinter`). Swords, shields and servos are modelled in `tools/studio/weapons.js` |
 | `art-src/{orck,tyranid,tau,mechanicus,caster,chaos,necron}.aseprite` | Enemies |
 | `art-src/{props,big}.aseprite` | Map props; `big` holds the gunship, the Chaos shrine and the Necron monolith. The Necron pieces are in `tools/studio/necrontyr.js` |
-| `art-src/cards.aseprite` | The nine skill cards, base and upgraded, on layers (backdrop, behind, subject, front), and a border per rarity. Drawn by `tools/studio/cardmodels.js` and `cardpaint.js`, packed into `public/ink/cards.webp` |
-| `public/ink/tiles_lobby.webp` | The lobby: your own lobby sheet repainted at four times the size (`tools/studio/repaint.js`) |
+| `art-src/chest.aseprite` | The chest: `shut`, `rattle`, `open`, `looted`. Modelled in `tools/studio/chest.js`; redraw with `npm run figures -- chest` |
+| `art-src/aegis.aseprite` | The revive dome: `form`, `hold`, `hurt`, `shatter`, `bless`, each as `_back` and `_front`. Modelled in `tools/studio/aegis.js`; redraw with `npm run figures -- aegis`. The player's own part is `kneel`, `knocked` and `rise` in `art-src/player.aseprite` |
+| `art-src/spikes.aseprite` | The slam spikes: `rise` and `fall` for the clusters `a`, `b` and `big`, in five directions. Modelled in `tools/studio/spikes.js`; redraw with `npm run figures -- spikes` |
+| `art-src/cards.aseprite` | The twelve skill cards, base and upgraded (sword, bash and servo in a fifth row, see `artFrame` in `src/ui/cards.ts`), on layers (backdrop, behind, subject, front), and a border per rarity. Drawn by `tools/studio/cardmodels.js` and `cardpaint.js`, packed into `public/ink/cards.webp` |
+| `public/ink/hall.webp`, `hall.over.webp` | The lobby: one picture of a modelled hall (`tools/studio/hall.js`, light and sky in `hallpaint.js`), and the pieces of it people can stand behind |
+| `public/ink/loading.webp` | The loading screen (`tools/studio/keyart.js`) |
 | `public/ink/<name>.webp`, `.data.webp`, `.json` | Packed from the above. This is what the game loads; never edit it |
 
 **To edit a character:** draw on the `ink` layer, keep the tag names, save, then run `npm run figures -- player --pack`. The number of frames in a tag may change. The hidden `surface` layer holds light directions: leave it alone. If you repaint a figure with a new shape, light on the new parts is flat until that layer is redrawn.
 
 **Without `--pack` the command draws the figure again and overwrites your edits.**
 
-Player animations: idle 8, walk 14, strafe 14, halt 4, shoot 5, slash 8, slam 8, cast 5, dash 2, hit 2, die 8. Enemies: idle 6, walk 8, attack 6, hit 2, die 7 (Chaos: walk 10, attack 7). Directions: s, sw, w, nw, n; the game mirrors the left-facing ones for the right.
+Player animations: idle 8, walk 14, strafe 14, halt 4, shoot 5, slash 8, slam 8, cast 5, dash 2, hit 2, die 8. Enemies: idle 6, walk 8, attack 6, hit 2, die 7 (Chaos: walk 10, sword 8, bash 7, charge 8). Directions: s, sw, w, nw, n; the game mirrors the left-facing ones for the right.
 
 `art-src/` is not in git because it is over 100 MB. Add the ones you edited by hand: `git add -f art-src/player.*`. On a new computer `npm run figures` and `npm run cards` draw the rest again.
 

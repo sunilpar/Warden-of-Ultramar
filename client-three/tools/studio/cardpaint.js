@@ -6,10 +6,10 @@ const [W, H] = [512, 800];
 const INK = "#140f1c";
 const TAU = Math.PI * 2;
 let q = 1;
-const seed = (n) => (q = n * 7919 + 13);
-const rnd = (a = 0, b = 1) => { q = (q * 16807) % 2147483647; return a + (b - a) * (q / 2147483647); };
+export const seed = (n) => (q = n * 7919 + 13);
+export const rnd = (a = 0, b = 1) => { q = (q * 16807) % 2147483647; return a + (b - a) * (q / 2147483647); };
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-const alpha = (h, a) => { const [r, g, b] = rgb(h); return `rgba(${r},${g},${b},${a})`; };
+export const alpha = (h, a) => { const [r, g, b] = rgb(h); return `rgba(${r},${g},${b},${a})`; };
 const sheet = () => { const c = document.createElement("canvas"); c.width = W; c.height = H; const x = c.getContext("2d", { willReadFrequently: true }); x.lineJoin = x.lineCap = "round"; return x; };
 
 // ------------------------------------------------------------- noise
@@ -22,7 +22,7 @@ function noise(x, y) {
   const g = (a, b) => grid[((b & 255) << 8) | (a & 255)];
   return (g(i, j) * (1 - u) + g(i + 1, j) * u) * (1 - v) + (g(i, j + 1) * (1 - u) + g(i + 1, j + 1) * u) * v;
 }
-const fbm = (x, y) => noise(x, y) * 0.5 + noise(x * 2.1 + 9, y * 2.1) * 0.27 + noise(x * 4.3, y * 4.3 + 5) * 0.15 + noise(x * 9, y * 9) * 0.08;
+export const fbm = (x, y) => noise(x, y) * 0.5 + noise(x * 2.1 + 9, y * 2.1) * 0.27 + noise(x * 4.3, y * 4.3 + 5) * 0.15 + noise(x * 9, y * 9) * 0.08;
 
 /** Paint every pixel from a value 0..1 through flat colour steps with soft, brushy borders. */
 function wash(c, colours, value, soft = 0.12) {
@@ -39,7 +39,7 @@ function wash(c, colours, value, soft = 0.12) {
   }
   c.putImageData(img, 0, 0);
 }
-function glow(c, x, y, r, colour, a = 1, sy = 1) {
+export function glow(c, x, y, r, colour, a = 1, sy = 1) {
   c.save(); c.translate(x, y); c.scale(1, sy);
   const g = c.createRadialGradient(0, 0, 0, 0, 0, r);
   g.addColorStop(0, alpha(colour, a)); g.addColorStop(0.4, alpha(colour, a * 0.42)); g.addColorStop(1, alpha(colour, 0));
@@ -49,7 +49,7 @@ const shape = (c, pts) => { c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lin
 function inked(c, fill, w = 5, line = INK) { if (w) { c.lineWidth = w; c.strokeStyle = line; c.stroke(); } c.fillStyle = fill; c.fill(); }
 
 /** Wedges of light or shadow shooting out of a point. */
-function rays(c, x, y, n, r0, r1, colour, a, wide = 1) {
+export function rays(c, x, y, n, r0, r1, colour, a, wide = 1) {
   for (let i = 0; i < n; i++) {
     const t = (i / n) * TAU + rnd(-0.5, 0.5) * (TAU / n);
     const w = rnd(0.12, 0.42) * (TAU / n) * wide;
@@ -88,7 +88,7 @@ function bolt(c, a, b, w, tone, { wild = 0.2, kids = 3, ink = 6, steps = 7 } = {
   q = keep; shape(c, outline(0.42)); c.fillStyle = "#ffffff"; c.fill();
 }
 /** Comic blast: a spiky cloud in nested tones. */
-function blast(c, x, y, r, tones, { n = 15, spike = 0.45, ink = 7, turn = 0, sy = 1 } = {}) {
+export function blast(c, x, y, r, tones, { n = 15, spike = 0.45, ink = 7, turn = 0, sy = 1 } = {}) {
   const lobes = Array.from({ length: n * 2 }, (_, i) => (i % 2 ? rnd(0.52, 0.66) : 1 + rnd(-spike, spike)));
   tones.forEach((t, k) => {
     const s = r * (1 - k * (0.8 / tones.length));
@@ -150,6 +150,54 @@ const polar = (x, y, cx, cy, sy = 1) => { const [dx, dy] = [x - cx, (y - cy) / s
 
 /** name -> tier -> layers "backdrop", "behind", "front" */
 const SCENES = {
+  sword(t, back, behind, front) {
+    const [cx, cy] = [150, 640];
+    wash(back, t ? ["#0a0f30", "#14286a", "#1f4fae", "#3a8fe8", "#8fdcff", "#f2feff"] : ["#10163a", "#1a2e68", "#285398", "#4a88c8", "#98cdea"], (x, y) => { const [r, a] = polar(x, y, cx, cy); return (t ? 0.98 : 0.9) - Math.abs(r - 430) / 420 + (fbm(a * 5 + 4, r * 0.012) - 0.5) * 0.7; });
+    for (const [n, col, o] of [[44, "#eafcff", 0.5], [30, "#0c1438", 0.6]]) for (let i = 0; i < n; i++) { const [r, a0, len, w] = [rnd(190, 760), rnd(-2.2, 0.1), rnd(0.15, 0.6), rnd(1.5, 7)]; const p = []; const q2 = []; for (let k = 0; k <= 12; k++) { const a = a0 + (len * k) / 12; const v = w * Math.sin((k / 12) * Math.PI); p.push([cx + Math.cos(a) * (r + v), cy + Math.sin(a) * (r + v)]); q2.unshift([cx + Math.cos(a) * (r - v), cy + Math.sin(a) * (r - v)]); } shape(back, [...p, ...q2]); back.fillStyle = alpha(col, o * rnd(0.4, 1)); back.fill(); }
+    dots(back, "#0a1030", 0.5, (x, y) => Math.max(0, x * 0.5 + y * 0.75 - 0.72)); corners(back, 0.72);
+    glow(behind, 280, 330, 300, "#58c8ff", t ? 0.75 : 0.45);
+    swipe(behind, [20, 250], [330, 20], [500, 560], t ? 64 : 46, ["#1f78f0", "#6fd4ff", "#f4feff"]);
+    if (t) { // and the arc that flies on
+      swipe(behind, [200, 60], [520, 60], [506, 400], 34, ["#1f78f0", "#8fe2ff", "#ffffff"]);
+      swipe(front, [-10, 560], [170, 790], [470, 690], 40, ["#1f78f0", "#6fd4ff", "#f4feff"]);
+      swipe(front, [60, 700], [200, 820], [400, 770], 16, ["#1f78f0", "#b8f2ff", "#ffffff"], 5);
+      for (const [a, b] of [[[330, 90], [470, 250]], [[90, 560], [30, 380]]]) bolt(front, a, b, 7, ["#37b7ff", "#c8f6ff"], { wild: 0.18, kids: 1 });
+    } else swipe(front, [30, 640], [180, 780], [420, 700], 20, ["#1f78f0", "#8fe2ff", "#ffffff"], 6);
+    streaks(front, t ? 18 : 9, -0.8, 120, ["#ffffff", "#9fe6ff"], 0.85, [200, 40, W, 420]);
+    for (let i = 0; i < (t ? 26 : 13); i++) spark(front, rnd(20, 492), rnd(30, 770), rnd(4, t ? 14 : 10), "#9fe6ff");
+  },
+  bash(t, back, behind, front) {
+    const [hx, hy] = [104, 372]; const T = t ? ["#ff9a2a", "#ffe9a8"] : ["#4ab8ff", "#dff8ff"];
+    wash(back, t ? ["#160f2c", "#3c1c3c", "#8a3430", "#dc6a24", "#ffb648", "#fff2b4"] : ["#0e1436", "#1a2f66", "#2b5a9a", "#5398cc", "#a6dcf0", "#f4feff"], (x, y) => { const [r, a] = polar(x, y, hx, hy); return 1.0 - r / 640 + (fbm(a * 3.6 + 2, r * 0.005) - 0.5) * 0.62; });
+    rays(back, hx, hy, 28, 90, 950, T[1], 0.36); rays(back, hx, hy, 18, 200, 950, "#120c28", 0.42);
+    dots(back, "#120c28", 0.5, (x, y) => Math.max(0, x * 0.72 + Math.abs(y - 0.5) * 0.8 - 0.62)); corners(back, 0.66);
+    if (t) behind.ghosts = [[150, 0, 0.45], [84, 0, 0.7]];
+    for (const [r, w] of t ? [[150, 12], [232, 17]] : [[166, 11]]) wave(behind, hx + 20, hy, r, w, T, 1.5, 0.3);
+    blast(behind, hx + 18, hy, t ? 190 : 140, t ? ["#c8321a", "#ff7a1f", "#ffc23f", "#fff3b8", "#ffffff"] : ["#1c6ed0", "#4ab8ff", "#b8ecff", "#ffffff"], { n: 13, spike: 0.42, ink: 8 });
+    // Shots thrown back the way they came
+    for (const [x, y, a, k] of t ? [[70, 120, -2.5, 1.2], [30, 250, -2.9, 0.9], [60, 620, 2.4, 1.1], [160, 50, -2.0, 0.8]] : [[62, 170, -2.5, 1], [48, 580, 2.5, 0.9]]) { front.save(); front.translate(x, y); front.rotate(a); shape(front, [[58 * k, 0], [20 * k, -15 * k], [-96 * k, 0], [20 * k, 15 * k]]); inked(front, "#ff6a24", 6); shape(front, [[48 * k, 0], [18 * k, -7 * k], [-50 * k, 0], [18 * k, 7 * k]]); front.fillStyle = "#fff0b0"; front.fill(); front.restore(); }
+    for (const [x, y, r] of [[60, 750, 60], [190, 772, 52], [330, 766, 58], [460, 748, 62]]) puff(front, x, y, r, t ? "#b87a5a" : "#9ccbe6", t ? "#6a4048" : "#5b87b4", t ? "#f0c08a" : "#e8f8ff");
+    streaks(front, t ? 26 : 12, 0.03, 240, ["#ffffff", T[1]], 0.8, [250, 90, 640, 740]);
+    for (let i = 0; i < (t ? 22 : 12); i++) { const a = rnd(1.7, 4.6); const d = rnd(90, t ? 260 : 200); rock(front, hx + 60 + Math.cos(a) * d, hy + Math.sin(a) * d * 1.3, rnd(5, t ? 20 : 15), t ? ["#4a2c38", "#8a5a50", "#e0a878"] : ["#2a3358", "#5a6a9c", "#b0c4e4"]); }
+    for (let i = 0; i < 16; i++) spark(front, rnd(20, 330), rnd(60, 700), rnd(4, 13), T[1]);
+  },
+  servo(t, back, behind, front) {
+    const aim = [t ? 214 : 226, 690];
+    wash(back, t ? ["#1a0820", "#431030", "#8a1c34", "#d6402c", "#ff8a4a", "#ffe6b8"] : ["#1a1030", "#38204a", "#6a2f54", "#a84a4c", "#e08a58"], (x, y) => { const [r, a] = polar(x, y, aim[0], aim[1]); return (t ? 1.0 : 0.92) - r / 640 + (fbm(a * 3 + 9, r * 0.005) - 0.5) * 0.6; });
+    rays(back, aim[0], aim[1], 24, 70, 900, "#ffd8a0", t ? 0.32 : 0.2); rays(back, aim[0], aim[1], 14, 200, 900, "#160a24", 0.42);
+    // Cogs of the machine cult, half in the dark
+    for (const [x, y, r, n] of [[430, 120, 150, 14], [60, 250, 104, 11]]) { const p = []; for (let i = 0; i < n * 4; i++) { const a = (i / (n * 4)) * TAU; const k = i % 4 < 2 ? r : r * 0.82; p.push([x + Math.cos(a) * k, y + Math.sin(a) * k]); } shape(back, p); back.lineWidth = 7; back.strokeStyle = alpha(INK, 0.6); back.stroke(); back.fillStyle = alpha("#2a1230", 0.55); back.fill(); back.beginPath(); back.arc(x, y, r * 0.5, 0, TAU); back.stroke(); back.fillStyle = alpha("#ff9a5a", 0.16); back.fill(); }
+    dots(back, "#160a24", 0.5, (x, y) => Math.max(0, Math.hypot(x - 0.45, (y - 0.8) * 0.9) * 1.4 - 0.62)); corners(back, 0.74);
+    glow(front, aim[0], aim[1], 170, "#ff6a3a", 0.8);
+    const beam = (c, a, w) => { const d = Math.hypot(aim[0] - a[0], aim[1] - a[1]); const [nx, ny] = [-(aim[1] - a[1]) / d, (aim[0] - a[0]) / d]; c.save(); c.shadowColor = "#ff3a22"; c.shadowBlur = 26; for (const [k, col] of [[1.9, INK], [1.3, "#ff2f1c"], [0.75, "#ff9a5a"], [0.34, "#ffffff"]]) { shape(c, [[a[0] + nx * w * k, a[1] + ny * w * k], [aim[0] + nx * w * k * 0.7, aim[1] + ny * w * k * 0.7], [aim[0] - nx * w * k * 0.7, aim[1] - ny * w * k * 0.7], [a[0] - nx * w * k, a[1] - ny * w * k]]); c.fillStyle = col; c.fill(); c.shadowBlur = 0; } c.restore(); };
+    beam(behind, [116, 216], 8); beam(behind, [372, 196], 8);
+    if (t) { beam(behind, [84, 372], 7); beam(behind, [412, 344], 7); }
+    beam(front, t ? [196, 484] : [196, 484], 11);
+    blast(front, aim[0], aim[1], t ? 112 : 80, ["#c8281a", "#ff6a24", "#ffc23f", "#fff3b8", "#ffffff"], { n: 12, spike: 0.46, ink: 7 });
+    for (const [x, y, r] of [[50, 776, 52], [360, 782, 50], [474, 760, 60]]) puff(front, x, y, r, "#6a4048", "#43273a", "#a8665a");
+    streaks(front, t ? 22 : 12, -1.3, 110, ["#fff0b8", "#ff9a4a"], 0.9, [60, 520, 400, 760]);
+    for (let i = 0; i < (t ? 24 : 14); i++) spark(front, aim[0] + rnd(-190, 220), aim[1] + rnd(-210, 90), rnd(4, 13), i % 2 ? "#ffd060" : "#ff7a4a");
+  },
   bolter(t, back, behind, front) {
     const [mx, my] = [432, 205];
     wash(back, t ? ["#1d0f24", "#4a1524", "#8f2320", "#d64a1c", "#f58a25", "#ffd069"] : ["#1c1730", "#3a2140", "#6e2a3c", "#b0402f", "#e2702a", "#f7b04e"], (x, y) => { const [r, a] = polar(x, y, mx, my); return 1.02 - r / 680 + (fbm(a * 3.4 + 7, r * 0.004) - 0.5) * 0.7; });

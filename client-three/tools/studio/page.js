@@ -1,4 +1,5 @@
-import { repaint } from "./repaint.js";
+import { drawHall } from "./hallpaint.js";
+import { drawKeyArt } from "./keyart.js";
 import { node, shoot } from "./kit.js";
 import { FIGURES } from "./figures.js";
 import { frame, scene } from "./cardpaint.js";
@@ -6,6 +7,9 @@ import { SUBJECTS } from "./cardmodels.js";
 
 /** Screen directions the drawings are made for. Right-facing ones are mirrored in the game. */
 const YAW = { s: -0.12, sw: -0.8, w: -1.42, nw: -2.3, n: Math.PI - 0.12 };
+
+/** These play once, so t runs from 0 to 1; the others loop. */
+const ONCE = /^(die|shoot|slash|slam|cast|attack|hit|dash|sword|bash|halt|open|kneel|rise|(form|shatter|bless)_(back|front))$/;
 
 const built = {};
 /** One frame, as base64 of colour then surface pixels. */
@@ -26,7 +30,7 @@ window.frame = (name, dir, anim, i) => {
   turn.add(m.root);
   if (m.anims) {
     const [n, pose] = m.anims[anim];
-    pose(["die", "shoot", "slash", "slam", "cast", "attack", "hit", "dash", "halt"].includes(anim) ? i / Math.max(1, n - 1) : i / n, i);
+    pose(ONCE.test(anim) ? i / Math.max(1, n - 1) : i / n, i);
   }
   const [c, d] = shoot(turn, f.light?.[anim] ? { ...f.view, ...f.light[anim] } : f.view);
   const all = new Uint8Array(c.length * 2);
@@ -49,4 +53,5 @@ window.card = (name, tier) => {
   return { backdrop: pixels(s.backdrop), behind: pixels(s.behind), subject: text(px), front: pixels(s.front) };
 };
 window.cardFrame = (i) => pixels(frame(i));
-window.repaint = repaint;
+window.hall = drawHall;
+window.keyArt = drawKeyArt;

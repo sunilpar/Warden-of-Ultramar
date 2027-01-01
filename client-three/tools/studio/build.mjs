@@ -15,7 +15,7 @@ import { openStudio } from "./browser.mjs";
 
 const SRC = new URL("../../art-src/", import.meta.url);
 const OUT = new URL("../../public/ink/", import.meta.url);
-const ALL = ["player", "orck", "tyranid", "tau", "mechanicus", "caster", "chaos", "necron", "props", "big"];
+const ALL = ["player", "player_arms", "orck", "tyranid", "tau", "mechanicus", "caster", "chaos", "necron", "props", "big", "chest", "spikes", "aegis", "servos"];
 const args = process.argv.slice(2);
 const packOnly = args.includes("--pack");
 const names = args.filter((a) => !a.startsWith("-"));

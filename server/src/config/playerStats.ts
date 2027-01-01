@@ -11,7 +11,7 @@ export const PLAYER_STATS = {
   /** Starting (level-1) base stats */
   BASE: {
     MAX_HEALTH: 1000,
-    MOVE_SPEED: 120, // pixels per second
+    MOVE_SPEED: 165, // pixels per second
     ATTACK: 100,
     CRIT_RATE: 0.1, // 10% (stored as a fraction, 0..1)
     CRIT_DAMAGE: 1.5, // 150% of base damage (ie +50% on a crit)

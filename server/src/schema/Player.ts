@@ -45,12 +45,16 @@ import {
   SKILL_DEFS,
 } from "../config/skillDefs";
 
+import type { Charge } from "../systems/BashSystem";
+
 export interface InputData {
   left: boolean;
   right: boolean;
   up: boolean;
   down: boolean;
   tick?: number;
+  /** Running behind the shield: this way. */
+  run?: number;
 }
 
 /** Number of HUD card slots (input bindings: LMB, RMB, SPC, 1, 2). */
@@ -212,6 +216,19 @@ export class Player extends Schema {
   /** Hitbox half-height (rectangle, synced for debug overlay). */
   @type("number") hitboxH: number = 20;
 
+  // ---- Co-op revive, see systems/ReviveSystem.ts ----
+  /** At 0 health, on one knee, waiting for a teammate. */
+  @type("boolean") knocked: boolean = false;
+  /** Health of the shield a teammate raised over this player, and when it has held long enough (0 = no shield). */
+  @type("number") aegis: number = 0;
+  @type("number") aegisMax: number = 0;
+  @type("number") aegisEndsAt: number = 0;
+  /** Running behind the shield, before the bash. */
+  @type("boolean") charging: boolean = false;
+  charge: Charge | null = null;
+  /** Knocked: dead for good at this time, unless an Aegis is up by then. */
+  @type("number") downUntil: number = 0;
+
   /** Server timestamp (ms) until which the player is bleeding (DoT). */
   @type("number") bleedUntil: number = 0;
 
@@ -297,6 +314,7 @@ export class Player extends Schema {
   initBaseStats(): void {
     this.maxHealth = PLAYER_STATS.BASE.MAX_HEALTH;
     this.currentHealth = this.maxHealth;
+    this.standUp();
     this.baseMoveSpeed = PLAYER_STATS.BASE.MOVE_SPEED;
     this.moveSpeed = this.baseMoveSpeed;
     this.attack = PLAYER_STATS.BASE.ATTACK;
@@ -421,6 +439,7 @@ export class Player extends Schema {
     _attackerId?: string,
     isCrit: boolean = false,
   ): number {
+    if (this.knocked) return this.hitAegis(rawDamage, isCrit);
     if (Date.now() < this.invincibleUntil) return 0;
     // Defence reduces incoming damage. Crits bypass only 50% of defence.
     // Shock reduces defence by 20% (can go negative = bonus damage).
@@ -481,6 +500,7 @@ export class Player extends Schema {
 
   /** Heal the player (clamped to maxHealth). Returns amount healed. */
   heal(amount: number): number {
+    if (this.knocked) return 0; // only a revive brings them back
     const before = this.currentHealth;
     this.currentHealth = Math.min(this.maxHealth, before + amount);
     return this.currentHealth - before;
@@ -488,6 +508,50 @@ export class Player extends Schema {
 
   get isDead(): boolean {
     return this.currentHealth <= 0;
+  }
+
+  /** Whether enemies go for this player: on their feet, or kneeling under an Aegis. */
+  get isTarget(): boolean {
+    return !this.isDead || this.aegis > 0;
+  }
+
+  /** Down on one knee. */
+  knock(until: number): void {
+    this.downUntil = until;
+    this.currentHealth = 0;
+    this.knocked = true;
+    this.bleedUntil = 0;
+    this.shockUntil = 0;
+    this.inputQueue.length = 0;
+  }
+
+  raiseAegis(health: number, endsAt: number, size: number): void {
+    this.aegis = this.aegisMax = Math.round(health);
+    this.aegisEndsAt = endsAt;
+    this.hitboxW = this.hitboxH = size;
+  }
+
+  /** Ends the knocked state. Health is up to the caller. */
+  standUp(): void {
+    this.knocked = false;
+    this.aegis = this.aegisMax = this.aegisEndsAt = this.downUntil = 0;
+    this.charge = null;
+    this.charging = false;
+    this.hitboxW = 9;
+    this.hitboxH = 20;
+    this.bleedUntil = 0;
+    this.shockUntil = 0;
+  }
+
+  /** Hits on a knocked player land on the Aegis. Without one they do nothing. */
+  private hitAegis(damage: number, isCrit: boolean): number {
+    if (this.aegis <= 0) return 0;
+    this.aegis = Math.max(0, this.aegis - damage);
+    this.lastHitDamage = Math.round(damage);
+    this.lastHitCrit = isCrit;
+    this.lastHitShielded = true;
+    this.hitSeq += 1;
+    return damage;
   }
 
   // ============================================================

@@ -250,12 +250,12 @@ export class DashSystem {
     critRate: number,
     critDamage: number,
   ): void {
-    const damage = dashIceBlastDamage(skillLevel);
+    const damage = dashIceBlastDamage(skillLevel, "enemy");
     const radius = dashIceBlastRadius(skillLevel);
     if (damage <= 0 || radius <= 0) return;
 
     this.state.players.forEach((p) => {
-      if (p.isDead) return;
+      if (!p.isTarget) return;
       const dist = Math.hypot(p.x - x, p.y - y);
       if (dist <= radius) {
         const { damage: finalDamage, isCrit } = applyCrit(damage, critRate, critDamage);

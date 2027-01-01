@@ -43,6 +43,7 @@ import { RoomState } from "../schema/RoomState";
 import { GroundCard } from "../schema/GroundCard";
 import { CardInstance } from "../schema/CardInstance";
 import { LootSystem } from "../systems/LootSystem";
+import { ChestSystem } from "../systems/ChestSystem";
 import {
   Player,
   InputData,
@@ -62,17 +63,23 @@ import { PulseSystem } from "../systems/PulseSystem";
 import { ShockSystem } from "../systems/ShockSystem";
 import { DashSystem } from "../systems/DashSystem";
 import { VortexSystem } from "../systems/VortexSystem";
+import { SwordSystem, type Caster } from "../systems/SwordSystem";
+import { BashSystem } from "../systems/BashSystem";
+import { ServoSystem } from "../systems/ServoSystem";
+import { BASH, SERVO, SWORD, bashCanCharge } from "../config/weaponSkills";
+import { ReviveSystem } from "../systems/ReviveSystem";
 import { dealStarterCards } from "../systems/starterCards";
 import { readLoadout } from "../config/loadout";
 import {
   MAPS,
   DEFAULT_MAP,
   firstMap,
+  lobbyMap,
   type MapId,
   type GameMapId,
 } from "../config/mapRegistry";
 import type { EnemyTypeId } from "../config/enemyStats";
-import { LOBBY_SPAWN_POINT, LOBBY_SPAWN_SLOTS } from "../config/lobbyMap";
+import { spawnSlots } from "../config/lobbyMap";
 import {
   SKILL_DEFS,
   MAX_SKILL_LEVEL,
@@ -167,8 +174,11 @@ export class GameRoom extends Room {
   /** Lobby MapSystem - never changes; used by lobbyPlayerSystem for
    *  movement collision against the lobby's collision grid. */
   private lobbyMapSystem!: MapSystem;
+  /** Where players may appear in the lobby, best first. */
+  private lobbySlots: ReadonlyArray<{ x: number; y: number }> = [];
   private enemySystem!: EnemySystem;
   private lootSystem!: LootSystem;
+  private chestSystem!: ChestSystem;
   private projectileSystem!: ProjectileSystem;
   private clawSystem!: ClawSystem;
   private slamSystem!: SlamSystem;
@@ -177,6 +187,10 @@ export class GameRoom extends Room {
   private shockSystem!: ShockSystem;
   private dashSystem!: DashSystem;
   private vortexSystem!: VortexSystem;
+  private swordSystem!: SwordSystem;
+  private bashSystem!: BashSystem;
+  private servoSystem!: ServoSystem;
+  private reviveSystem!: ReviveSystem;
   /** Spawn zones that have already triggered (one-time spawn each). */
   private spawnedZones = new Set<number>();
   /** Enemies killed so far this map (drives the elite spawn threshold). */
@@ -265,7 +279,9 @@ export class GameRoom extends Room {
   onCreate(options?: any) {
     // The lobby is a permanent, never-rotating map. Its MapSystem +
     // PlayerSystem live for the entire lifetime of the room.
-    this.lobbyMapSystem = new MapSystem(MAPS.lobby.data);
+    this.maps = options?.maps === "volcano" ? "volcano" : "";
+    this.lobbyMapSystem = new MapSystem(lobbyMap(this.maps));
+    this.lobbySlots = spawnSlots(lobbyMap(this.maps));
     this.lobbyPlayerSystem = new PlayerSystem(
       this.state,
       this.lobbyMapSystem,
@@ -273,7 +289,6 @@ export class GameRoom extends Room {
     );
     // The gameplay map is initialized up front (map1). Its systems
     // reset on every map transition (map1 -> map2 etc).
-    this.maps = options?.maps === "volcano" ? "volcano" : "";
     this.startMap = firstMap(this.maps);
     this.initMap(this.startMap);
     this.startSimulation();
@@ -339,6 +354,7 @@ export class GameRoom extends Room {
     this.playerSystem = new PlayerSystem(this.state, this.mapSystem, mapId);
     this.enemySystem = new EnemySystem(this.state, this.mapSystem);
     this.lootSystem = new LootSystem(this.state);
+    this.chestSystem = new ChestSystem(this.state, this.mapSystem, this.lootSystem, def.data, (only) => this.pickEnemyType(only));
     this.projectileSystem = new ProjectileSystem(this.state, this.mapSystem);
     this.clawSystem = new ClawSystem(this.state);
     this.slamSystem = new SlamSystem(this.state, this.mapSystem);
@@ -347,6 +363,14 @@ export class GameRoom extends Room {
     this.shockSystem = new ShockSystem(this.state, this.mapSystem);
     this.dashSystem = new DashSystem(this.state, this.mapSystem);
     this.vortexSystem = new VortexSystem(this.state, this.mapSystem);
+    this.swordSystem = new SwordSystem(this.state, this.projectileSystem);
+    this.bashSystem = new BashSystem(this.state, this.mapSystem);
+    this.servoSystem = new ServoSystem(this.state, this.mapSystem);
+    this.enemySystem.setWeaponSystems(this.swordSystem, this.bashSystem, this.servoSystem);
+    this.reviveSystem = new ReviveSystem(this.state, (p) => this.closeMapStatPicker(p), (p) => {
+      this.sendPlayerToLobby(p);
+      this.endRunIfNeeded();
+    });
     // Cross-link: enemies can fire projectiles + claws.
     this.enemySystem.setProjectileSystem(this.projectileSystem);
     this.enemySystem.setClawSystem(this.clawSystem);
@@ -366,6 +390,7 @@ export class GameRoom extends Room {
     this.currentMapStatOffers.clear();
     this.mapStatPickersOpen = 0;
     this.spawnedZones.clear();
+    this.state.zonesDone.clear();
     this.enemiesKilled = 0;
     this.eliteSpawned = false;
     this.transitioning = false;
@@ -376,6 +401,7 @@ export class GameRoom extends Room {
     this.state.slams.clear();
     this.state.shockCasts.clear();
     this.state.vortexes.clear();
+    this.state.servos.clear();
     this.state.groundCards.clear();
     this.state.eliteAlive = false;
     this.state.exitUnlocked = false;
@@ -399,7 +425,10 @@ export class GameRoom extends Room {
     this.state.players.forEach((p) => {
       // Lobby players are not part of the run - skip them entirely.
       if (p.currentMapId === "lobby") return;
+      // Teammates carry the knocked aboard: they are up again on arrival
+      if (p.isDead) this.reviveSystem.revive(p);
       p.currentMapId = mapId;
+      this.bashSystem.stop(p);
       p.x = spawn.x;
       p.y = spawn.y;
       p.inputQueue.length = 0;
@@ -477,7 +506,9 @@ export class GameRoom extends Room {
     this.lobbyPlayerSystem.update(dt);
     this.playerSystem.update(dt);
     this.enemySystem.update(dt);
+    this.bashSystem.update(dt); // turns shots around before they move on and hit
     this.projectileSystem.update(dt);
+    this.servoSystem.update();
     this.clawSystem.update(dt);
     this.slamSystem.update(dt);
     this.vortexSystem.update(dt);
@@ -490,31 +521,18 @@ export class GameRoom extends Room {
       // Lobby players: only their movement input is being processed by
       // PlayerSystem (already done above). Skip skill/shield ticks.
       if (p.currentMapId !== this.mapId) return;
-      p.tickShield(dt);
       p.tickSlotCooldowns(dt);
-      if (p.tickBleed(dt)) {
-        // Player died from bleed
-        p.die();
-      }
-      // Check if player died from any damage source
-      if (p.isDead && p.currentHealth === 0) {
-        p.die();
-      }
-      // PER-PLAYER DEATH → LOBBY.
-      // The first tick the player's HP hits 0 we teleport them back to
-      // the lobby, give them a fresh loadout, and mark them as a lobby
-      // player. Subsequent ticks short-circuit on the `currentMapId`
-      // check above (they're no longer on the gameplay map).
-      if (p.isDead && p.currentMapId === this.mapId) {
-        this.sendPlayerToLobby(p);
-        // The run may now be over (this was the last player on the map).
-        this.endRunIfNeeded();
-      }
+      if (p.isDead) return;
+      p.tickShield(dt);
+      p.tickBleed(dt);
     });
+    // 0 health: knocked while a teammate can help, else back to the lobby
+    this.reviveSystem.update();
     // Clean up dead enemies
     this.cleanupDeadEnemies();
     // Viewport-activated spawning
     this.checkSpawnZones();
+    this.chestSystem.update(this.getHighestPlayerLevel(), this.runPartySize, () => this.nextGroundCardId());
     // Server-authoritative map exit check
     this.checkMapExit();
   }
@@ -565,8 +583,8 @@ export class GameRoom extends Room {
     > = {
       rare: rb,
       epic: rb * 0.7,
-      legendary: rb * 0.4,
-      unique: rb * 0.2,
+      legendary: rb * 0.2,
+      unique: rb * 0.1,
     };
     this.lootSystem.setLootContext({
       dropRate: base + plunder,
@@ -575,16 +593,25 @@ export class GameRoom extends Room {
   }
 
   /**
-   * Total enemies this map should host: 20 base + 1 per 2 player levels
-   * (highest player level in the room).
+   * Most enemies alive at once: 20 base + 1 per 2 player levels (highest in
+   * the room), times enemies per zone and party size, up to MAX_ALIVE.
    */
   private getTargetEnemyCount(): number {
     // Base scales with the highest player level; TOTAL scales with the
     // party size so a 4-player lobby faces 4x the enemies of a solo
-    // run (each zone also spawns `partySize` enemies instead of 1 -
-    // see checkSpawnZones).
+    // run (see checkSpawnZones).
     const base = 20 + Math.floor(this.getHighestPlayerLevel() / 2);
-    return base * Math.max(1, this.runPartySize);
+    return Math.min(GAME_CONFIG.ENEMY.MAX_ALIVE, base * this.perZone());
+  }
+
+  /** Enemies one spawn zone raises. */
+  private perZone(): number {
+    return GAME_CONFIG.ENEMY.PER_ZONE * Math.max(1, this.runPartySize);
+  }
+
+  /** How much tougher every enemy is for a larger party. */
+  private partyToughness(): number {
+    return 1 + GAME_CONFIG.ENEMY.HEALTH_PER_EXTRA_PLAYER * (Math.max(1, this.runPartySize) - 1);
   }
 
   /** Drop a rolled card instance to the ground at the player's position. */
@@ -695,14 +722,16 @@ export class GameRoom extends Room {
         // Player stepped off the exit (or cancelled): close ONLY
         // their picker. Other players with their own pickers open
         // are untouched.
-        this.currentMapStatOffers.delete(p.sessionId);
-        this.mapStatPickersOpen--;
-        const client = this.clients.getById(p.sessionId);
-        if (client) {
-          client.send("mapStatCancelled", {});
-        }
+        this.closeMapStatPicker(p);
       }
     });
+  }
+
+  /** Take one player's picker at the exit away. */
+  private closeMapStatPicker(p: Player): void {
+    if (!this.currentMapStatOffers.delete(p.sessionId)) return;
+    this.mapStatPickersOpen--;
+    this.clients.getById(p.sessionId)?.send("mapStatCancelled", {});
   }
 
   /** Sum the GOOD-side values of a single effect across an AppliedMapStat list. */
@@ -851,25 +880,31 @@ export class GameRoom extends Room {
         }
       }
       if (touched) {
-        // Spawn until the map's target enemy count is reached. Each
-        // zone spawns `partySize` enemies (1 per player) so a 4-player
-        // party faces 4x the density of a solo run, still capped by
-        // the room-wide target from getTargetEnemyCount().
-        const target = this.getTargetEnemyCount();
-        const spawnsPerZone = Math.max(1, this.runPartySize);
-        for (let s = 0; s < spawnsPerZone; s++) {
-          const alive = this.state.enemies.size;
-          if (alive >= target) break;
+        // Too many alive already: this zone waits, so its enemies are
+        // late but never missing.
+        if (this.state.enemies.size >= this.getTargetEnemyCount()) return;
+        // Each zone spawns PER_ZONE enemies per player. One with a chest
+        // raises the chest's guards instead, in a ring around it.
+        const guards = this.chestSystem.guardsOf(i);
+        const spawns = guards ? guards.length * Math.max(1, this.runPartySize) : this.perZone();
+        const turn = Math.random() * Math.PI * 2;
+        for (let s = 0; s < spawns; s++) {
+          const at = this.mapSystem.reach(
+            z.x + z.width / 2,
+            z.y + z.height / 2,
+            turn + (s / spawns) * Math.PI * 2,
+            guards ? 80 + (s % 2) * 40 : spawns < 2 ? 0 : 22 + spawns * 6 + (s % 2) * 24,
+            16,
+          );
           const spawnId = this.enemySystem.spawn(
-            this.pickEnemyType(z.enemies),
-            // Spread the batch slightly so they don't stack: offset
-            // each extra enemy within the zone's bounds.
-            z.x + z.width / 2 + (s % 2 === 0 ? -s * 24 : s * 24),
-            z.y + z.height / 2 + (s % 2 === 0 ? s * 16 : -s * 16),
+            guards ? guards[s % guards.length] : this.pickEnemyType(z.enemies),
+            at.x,
+            at.y,
             enemyLevel,
           );
           const spawnedEnemy = this.state.enemies.get(spawnId);
           if (spawnedEnemy) {
+            spawnedEnemy.toughen(this.partyToughness());
             applyEnemyModifiers(spawnedEnemy, this.activeModifiers);
             applyActiveMapStatsToEnemy(
               spawnedEnemy,
@@ -882,6 +917,7 @@ export class GameRoom extends Room {
           }
         }
         this.spawnedZones.add(i);
+        this.state.zonesDone.push(i);
       }
     }
   }
@@ -952,7 +988,9 @@ export class GameRoom extends Room {
         // Award XP: killer gets 100%, other damagers get 50%.
         this.awardKillXp(enemy);
         // Loot drop: uncommon+ cards drop to the ground.
-        this.lootSystem.dropOnDeath(enemy, () => this.nextGroundCardId());
+        // An elite bursts like a chest instead.
+        if (enemy.isElite) this.chestSystem.burst(enemy, this.runPartySize, () => this.nextGroundCardId());
+        else this.lootSystem.dropOnDeath(enemy, () => this.nextGroundCardId());
         // Kill bookkeeping: elite threshold + exit unlock.
         this.onEnemyKilled(enemy);
       }
@@ -981,13 +1019,14 @@ export class GameRoom extends Room {
 
   /**
    * Kills that bring out the elite. Based on the map's ACTUAL spawnable pool
-   * (one enemy per zone, zones never respawn) - NOT getTargetEnemyCount(),
+   * (enemies per zone times zones, which never respawn) - NOT getTargetEnemyCount(),
    * which can exceed the pool on maps with few zones (e.g. map2's 15 zones
    * vs a 20+ target), making the elite unreachable and locking the exit.
    */
   private eliteKillThreshold(): number {
     return Math.ceil(
       MAPS[this.mapId].data.enemySpawnZones.length *
+        this.perZone() *
         GAME_CONFIG.ELITE.SPAWN_KILL_THRESHOLD,
     );
   }
@@ -1003,7 +1042,8 @@ export class GameRoom extends Room {
     if (this.eliteSpawned) return;
     const zones = MAPS[this.mapId].data.enemySpawnZones;
     if (zones.length === 0) return;
-    if (this.enemiesKilled < this.eliteKillThreshold()) return;
+    // The number the players see: somebody joining late does not move it
+    if (this.enemiesKilled < this.state.eliteKillsNeeded) return;
     const zone = zones[Math.floor(Math.random() * zones.length)];
     const eliteLevel =
       this.getHighestPlayerLevel() + GAME_CONFIG.ELITE.LEVEL_BONUS;
@@ -1019,6 +1059,7 @@ export class GameRoom extends Room {
     this.refreshLootContext();
     const eliteCard = this.lootSystem.rollEnemyCardForced(elite);
     if (eliteCard) elite.card = eliteCard;
+    elite.toughen(this.partyToughness());
     elite.makeElite(
       GAME_CONFIG.ELITE.HP_SHIELD_BONUS,
       GAME_CONFIG.ELITE.XP_MULTIPLIER,
@@ -1037,6 +1078,16 @@ export class GameRoom extends Room {
     );
   }
 
+  /** A player with the bonuses of the card in this slot. */
+  private casterOf(p: Player, slot: number, skill: SkillId, level: number): Caster {
+    return {
+      id: p.sessionId, faction: "player", x: p.x, y: p.y, attack: p.attack,
+      power: p.damageMultiplier * p.slotDamageBonus(slot),
+      critRate: skillCritRate(skill, level, p.critRate) + p.slotCritRateBonus(slot),
+      critDamage: p.critDamage + p.slotCritDamageBonus(slot),
+    };
+  }
+
   // ============================================================
   // MESSAGE HANDLERS
   // ============================================================
@@ -1048,8 +1099,8 @@ export class GameRoom extends Room {
       if (player) player.inputQueue.push(input);
     },
 
-    // Cast the card in a HUD slot. { slot: 0..4, angle }
-    1: (client: Client, msg: { slot: number; angle: number }) => {
+    // Cast the card in a HUD slot. { slot: 0..4, angle }. hold: the key stays down, which makes a shield bash run first
+    1: (client: Client, msg: { slot: number; angle: number; hold?: boolean }) => {
       const player = this.state.players.get(client.sessionId);
       if (!player || player.isDead) return;
       const slot = msg?.slot | 0;
@@ -1061,6 +1112,7 @@ export class GameRoom extends Room {
       // THIS card's own level — duplicates never share cast power.
       const level = Math.max(1, Math.floor(card.level || 1));
       if (!player.isSlotReady(slot)) return; // this SLOT is on cooldown
+      if (player.charge) return; // both hands are on the shield
 
       if (skill === "heal") {
         const healed = this.healSystem.castPlayerHeal(player, slot);
@@ -1175,6 +1227,17 @@ export class GameRoom extends Room {
           player.slotDamageBonus(slot) * player.slotUniqueDamageMult(slot),
         );
         player.startSlotCooldown(slot, SKILL_DEFS.vortex.cooldown);
+      } else if (skill === "sword") {
+        this.swordSystem.cast(this.casterOf(player, slot, skill, level), msg.angle, level);
+        player.startSlotCooldown(slot, SWORD.cooldown);
+      } else if (skill === "bash") {
+        const by = this.casterOf(player, slot, skill, level);
+        if (msg.hold && bashCanCharge(level)) this.bashSystem.charge(player, by, msg.angle, level);
+        else this.bashSystem.cast(by, msg.angle, level);
+        player.startSlotCooldown(slot, BASH.cooldown);
+      } else if (skill === "servo") {
+        if (this.servoSystem.castPlayer(this.casterOf(player, slot, skill, level), msg.angle, level)) player.startSlotCooldown(slot, SERVO.cooldown);
+        else client.send("noTarget", { slot });
       } else if (skill === "shield") {
         // Shield has no active cast — it's a passive equipped card.
         return;
@@ -1230,7 +1293,7 @@ export class GameRoom extends Room {
       const stat = msg.stat;
       if (stat === "health") {
         player.maxHealth += 500;
-        player.currentHealth += 500;
+        if (!player.isDead) player.currentHealth += 500;
       } else if (stat === "attack") {
         player.attack += 20;
       } else if (stat === "defence") {
@@ -1340,7 +1403,7 @@ export class GameRoom extends Room {
         for (let i = 0; i < count; i++) {
           if (stat === "health") {
             player.maxHealth += 500;
-            player.currentHealth += 500;
+            if (!player.isDead) player.currentHealth += 500;
           } else if (stat === "attack") {
             player.attack += 20;
           } else if (stat === "defence") {
@@ -1405,7 +1468,8 @@ export class GameRoom extends Room {
     // previous occupant of that slot (if any) drops to the ground at the
     // player's feet. Reordering/shifting is a separate drag-only action
     // (message 13), never a side effect of equipping from the ground.
-    11: (client: Client, msg: { cardId: string; slot: number }) => {
+    // With `stash` the replaced card goes to the bag while there is room.
+    11: (client: Client, msg: { cardId: string; slot: number; stash?: boolean }) => {
       const player = this.state.players.get(client.sessionId);
       if (!player || player.isDead) return;
       const gc = this.state.groundCards.get(msg?.cardId ?? "");
@@ -1421,13 +1485,15 @@ export class GameRoom extends Room {
       if (!card || !card.skill) return;
       // Equip into the exact slot; the replaced card (if any) drops.
       const old = player.setSlotCard(slot, card);
-      if (old) this.dropCardToGround(player, old);
+      const bag = old && msg.stash ? player.firstEmptyInventory() : -1;
+      if (old && bag >= 0) player.setInventoryCard(bag, old);
+      else if (old) this.dropCardToGround(player, old);
       // Remove from the ground.
       this.state.groundCards.delete(msg.cardId);
       console.log(
         `[GROUND] ${client.sessionId} picked up ${card.skill} L${card.level} ` +
           `into slot ${slot}` +
-          (old ? ` (dropped ${old.skill} L${old.level})` : ""),
+          (old ? ` (${bag >= 0 ? "stashed" : "dropped"} ${old.skill} L${old.level})` : ""),
       );
     },
 
@@ -1662,6 +1728,12 @@ export class GameRoom extends Room {
       player.recomputeSkillLevels();
       player.recomputeShield();
     },
+
+    // Interaction button: raise the Aegis over a knocked teammate close by.
+    24: (client: Client, _msg: any) => {
+      const player = this.state.players.get(client.sessionId);
+      if (player && player.currentMapId === this.mapId) this.reviveSystem.raise(player);
+    },
   };
 
   // ============================================================
@@ -1797,7 +1869,7 @@ export class GameRoom extends Room {
    */
   private assignLobbySpawn(player: Player): void {
     let fallback: { x: number; y: number } | null = null;
-    for (const slot of LOBBY_SPAWN_SLOTS) {
+    for (const slot of this.lobbySlots) {
       if (!fallback) fallback = slot;
       let free = true;
       this.state.players.forEach((other) => {
@@ -1818,8 +1890,9 @@ export class GameRoom extends Room {
     }
     // Every slot taken (very crowded lobby) - fall back to the
     // original spawn point so the player is still placed legally.
-    player.x = fallback ? fallback.x : LOBBY_SPAWN_POINT.x;
-    player.y = fallback ? fallback.y : LOBBY_SPAWN_POINT.y;
+    const { spawnPoint } = lobbyMap(this.maps);
+    player.x = fallback ? fallback.x : spawnPoint.x;
+    player.y = fallback ? fallback.y : spawnPoint.y;
   }
 
   /**
@@ -1885,12 +1958,13 @@ export class GameRoom extends Room {
     // exit gate, spawn counters) and re-arms the 5s spawn grace. The
     // room always restarts runs on its first map so mid-run joins
     // can't inherit a half-cleared deeper map.
+    // Party size = whoever was in the lobby when the run started. It sets
+    // enemy numbers and health, the kills for the elite, and the offers at
+    // the exit (3 * size), so it comes before initMap().
+    this.runPartySize = lobbyPlayers.length;
     this.initMap(this.startMap);
 
     this.state.runInProgress = true;
-    // Party size = whoever was in the lobby when the run started.
-    // This drives the per-player offer count at the exit (3 * size).
-    this.runPartySize = lobbyPlayers.length;
     console.log(
       `[RUN] Started with ${lobbyPlayers.length} player(s) from the lobby`,
     );

@@ -46,6 +46,9 @@ export const SKILL_CATEGORIES: Record<SkillId, SkillCategory[]> = {
   pulse:  ["damage"],
   claw:   ["damage"],
   shock:  ["damage"],
+  sword:  ["damage"],
+  bash:   ["damage"],
+  servo:  ["damage"],
   slam:   ["damage", "aoe"],
   dash:   ["support"],
   vortex: ["support"],
@@ -253,37 +256,39 @@ export const CARD_DROP = {
   /** Chance an enemy spawns WITH a card in its skill pool. */
   SPAWN_WITH_CARD: 0.5,
   /**
-   * Normalized base rarity weights (sum to 100). Tuned so cards are
-   * actually rare: rare+epic+legendary+unique = 70, common+uncommon = 55
-   * before the +2/level bonus shifts the curve upward.
+   * Chance of each rarity at enemy level 1, in percent. Rare and epic are the
+   * everyday find; a legendary can drop from the first enemy, but seldom does.
    */
   RARITY_WEIGHTS: {
-    common: 30,
+    common: 12,
     uncommon: 25,
-    rare: 20,
-    epic: 15,
-    legendary: 10,
-    unique: 25,
+    rare: 36,
+    epic: 24,
+    legendary: 1.5,
+    unique: 1.5,
   },
   /** Drop on death: only uncommon+ cards drop (common cards stay hidden). */
   DROP_ONLY_UNCOMMON_PLUS: true,
-  /**
-   * Absolute additive bonus to EVERY rarity weight per enemy level.
-   * Level 10 -> each rarity gets +20 absolute weight on top of the base.
-   */
-  RARITY_LEVEL_BONUS: 2,
-  /**
-   * Per-rarity additive bias applied to ALL enemies. Currently every
-   * enemy gets +20 to epic (so epic feels reachable without trivializing
-   * it). Adjust per-design needs.
-   */
-  GLOBAL_RARITY_BIAS: {
-    common: 0,
-    uncommon: 0,
+  /** Added to each weight per enemy level above 1. Never below 0. */
+  RARITY_PER_LEVEL: {
+    common: -1,
+    uncommon: -1,
     rare: 0,
-    epic: 20,
-    legendary: 0,
-    unique: 0,
+    epic: 1,
+    legendary: 0.15,
+    unique: 0.1,
+  },
+  /**
+   * Rolled stats are this much stronger than the ranges in lootTiers.ts.
+   * Defence is left out: it adds up over five cards.
+   */
+  STAT_BONUS: {
+    common: 1,
+    uncommon: 1.25,
+    rare: 1.5,
+    epic: 1.75,
+    legendary: 2,
+    unique: 1,
   },
 } as const;
 

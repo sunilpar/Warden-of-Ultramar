@@ -44,6 +44,7 @@
 import { RoomState } from "../schema/RoomState";
 import { InputData } from "../schema/Player";
 import { GAME_CONFIG } from "../config/game";
+import { BASH } from "../config/weaponSkills";
 import type { MapId } from "../config/mapRegistry";
 import { MapSystem } from "./MapSystem";
 
@@ -63,6 +64,15 @@ export class PlayerSystem {
       if (false) {
         // hit-stun removed
         player.inputQueue.length = 0;
+        return;
+      }
+
+      // Knocked: stays put, but still answers, so the client's prediction keeps up.
+      if (player.isDead) {
+        const last = player.inputQueue.pop();
+        if (last?.tick !== undefined) player.tick = last.tick;
+        player.inputQueue.length = 0;
+        player.inputDebt = 0;
         return;
       }
 
@@ -135,6 +145,11 @@ export class PlayerSystem {
         if (input.up) dirY -= 1;
         if (input.down) dirY += 1;
 
+        // Behind the shield: the card moves the player, until the key is let go
+        const c = player.charge;
+        const run = c && typeof input.run === "number" && Number.isFinite(input.run);
+        if (c && !run && c.started) c.left = 0;
+
         // Normalize so diagonal movement is same speed as cardinal.
         const length = Math.sqrt(dirX * dirX + dirY * dirY);
         if (length > 0) {
@@ -145,11 +160,20 @@ export class PlayerSystem {
         // Swept collision: sub-stepped so a fast player can never
         // tunnel through a wall, and axis-separated so the player
         // slides along walls instead of sticking to them.
+        let step = speed * dt;
+        if (c && run) {
+          c.started = true;
+          c.angle = input.run!;
+          step = Math.min(c.left, BASH.CHARGE_SPEED * dt);
+          c.left -= step;
+          dirX = Math.cos(c.angle);
+          dirY = Math.sin(c.angle);
+        }
         const moved = this.mapSystem.moveWithCollision(
           player.x,
           player.y,
-          dirX * speed * dt,
-          dirY * speed * dt,
+          dirX * step,
+          dirY * step,
           GAME_CONFIG.PLAYER.COLLISION_RADIUS,
         );
 

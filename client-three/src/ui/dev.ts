@@ -1,4 +1,5 @@
 import { CLAW_DEF, getSlamHalfHeight, getSlamHalfWidth } from "@server/config/skillDefs";
+import { BASH, SWORD } from "@server/config/weaponSkills";
 import type { World } from "../game/world";
 import type { Stage } from "../render/stage";
 import { button, h } from "./dom";
@@ -116,8 +117,8 @@ export class DevMode {
     state.vortexes?.forEach((w: any) => round(w.x, w.y, w.phase === "explode" ? w.explosionRadius : w.radius, "#c36bff"));
     state.skillCasts?.forEach((c: any) => {
       if (!c.range || c.skillId === "dash") return;
-      if (c.skillId !== "claw") return round(c.x, c.y, c.range, "#ffcf24");
-      const arc = CLAW_DEF.coneHalfAngle(c.level);
+      if (!["claw", "sword", "bash"].includes(c.skillId)) return round(c.x, c.y, c.range, "#ffcf24");
+      const arc = c.skillId === "sword" ? SWORD.halfAngle(c.level) : c.skillId === "bash" ? BASH.halfAngle(c.level) : CLAW_DEF.coneHalfAngle(c.level);
       round(c.x, c.y, c.range, "#ffcf24", c.angle - arc, c.angle + arc);
     });
   }

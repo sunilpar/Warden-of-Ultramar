@@ -1,4 +1,5 @@
 import frame from "@assets/HUDBL2.png";
+import { healKillsToRecharge } from "@server/config/skillDefs";
 import { MAPS, type MapId } from "../render/map";
 import { cardKey, deal, keyCap, rarityColor, type Where } from "./cards";
 import { h, Once } from "./dom";
@@ -8,14 +9,21 @@ import { Minimap } from "./minimap";
 export const SLOT_KEYS = ["LMB", "RMB", "SPACE", "1", "2"];
 export const SLOT_PADS = ["RB", "RT", "B", "X", "Y"];
 /** Shown length of a cooldown sweep before the first real cast is seen, ms. */
-const GUESS: Record<string, number> = { bolter: 500, claw: 500, shock: 700, slam: 3000, pulse: 5000, dash: 5000, vortex: 8000, heal: 12000 };
+const GUESS: Record<string, number> = { bolter: 250, claw: 250, shock: 350, slam: 1000, pulse: 2500, dash: 2500, vortex: 4000, heal: 7500, sword: 600, bash: 3000, servo: 10000 };
+
+/** A heal card below level 6 is charged by kills, not by time: how many it has and how many it needs. */
+export function killCharge(me: any, i: number): { have: number; need: number } | null {
+  const c = me?.equippedSlots?.[i];
+  const need = c?.skill === "heal" ? healKillsToRecharge(c.level) : 0;
+  return need ? { have: Math.min(need, me.slotHealKills?.[i] ?? 0), need } : null;
+}
 
 export function slotReady(me: any, i: number, now = Date.now()): boolean {
   const c = me?.equippedSlots?.[i];
   if (!c?.skill || c.skill === "shield") return false;
   if ((me.slotCooldownEndsAt?.[i] ?? 0) > now) return false;
-  // Kill-charged heals are left to the server, which knows whether one is due.
-  return true;
+  const k = killCharge(me, i);
+  return !k || k.have >= k.need;
 }
 
 export class Hud {
@@ -93,11 +101,11 @@ export class Hud {
     });
 
     const others = [...players].filter((o) => o.id !== localId);
-    this.once.run("party", others.map((o) => `${o.id}${o.p.displayName}${Math.round((o.p.currentHealth / o.p.maxHealth) * 50)}${o.p.level}`).join(), () =>
+    this.once.run("party", others.map((o) => `${o.id}${o.p.displayName}${Math.round((o.p.currentHealth / o.p.maxHealth) * 50)}${o.p.level}${o.p.knocked}`).join(), () =>
       this.party.replaceChildren(...others.map((o) => {
         const bar = h("i");
         bar.style.width = `${Math.max(0, Math.min(100, (o.p.currentHealth / o.p.maxHealth) * 100))}%`;
-        return h("div", "", h("b", "", `${o.p.displayName || "Marine"} · ${o.p.level}`), h("span", "", bar));
+        return h("div", o.p.knocked ? "fallen" : "", h("b", "", `${o.p.displayName || "Marine"} · ${o.p.knocked ? "down" : o.p.level}`), h("span", "", bar));
       })));
   }
 
@@ -124,15 +132,19 @@ export class Hud {
         s.until = end;
         s.total = end > now ? Math.max(end - now, 60) : GUESS[c.skill] ?? 1000;
       }
-      const left = Math.max(0, end - now) / s.total;
-      this.once.run("cd" + i, Math.ceil(left * 40), () => {
+      const kills = killCharge(me, i);
+      const wait = Math.max(0, end - now) / s.total;
+      const left = Math.max(wait, kills ? 1 - kills.have / kills.need : 0);
+      this.once.run("cd" + i, `${Math.ceil(left * 40)}${kills?.need}`, () => {
         s.cover.style.height = `${Math.min(1, left) * 100}%`;
         s.cover.style.setProperty("--left", String(Math.min(1, left)));
         // Seconds to go, for the long ones
-        s.cover.dataset.sec = left > 0 && s.total > 1500 ? String(Math.ceil((left * s.total) / 1000)) : "";
+        const more = kills ? kills.need - kills.have : 0;
+        s.cover.dataset.sec = more ? `${more} kill${more > 1 ? "s" : ""}` : left > 0 && s.total > 1500 ? String(Math.ceil((left * s.total) / 1000)) : "";
+        s.cover.classList.toggle("kills", more > 0);
         s.el.classList.toggle("wait", left > 0);
       });
-      if (left === 0 && !s.ready && s.total > 900) {
+      if (left === 0 && !s.ready && (kills || s.total > 900)) {
         s.el.classList.remove("pop");
         void s.el.offsetWidth;
         s.el.classList.add("pop");
@@ -146,7 +158,7 @@ export class Hud {
    * A card is held over a slot. Within the row the others slide aside, exactly as
    * the server will move them; from elsewhere the card in that slot lifts out.
    */
-  preview(from: Where | null, to: Where | null): void {
+  preview(from: Where | null, to: Where | null, room = true): void {
     clearTimeout(this.settling);
     if (!from) { this.settling = window.setTimeout(() => this.settle(), 350); return; } // until the server answers
     const src = from.kind === "slot" ? from.index : -1;
@@ -160,7 +172,7 @@ export class Hud {
       el.style.setProperty("--sy", `${next.top - at[i].top}px`);
       el.classList.toggle("held", i === src);
       el.classList.toggle("out", src < 0 && i === dst);
-      el.dataset.goes = from.kind === "ground" ? "Drops" : "To bag";
+      el.dataset.goes = from.kind === "ground" && !room ? "Drops" : "To bag";
     });
   }
   private settle(): void {
@@ -183,6 +195,14 @@ export class Hud {
   }
   /** The card a finger holds or aims, or -1. */
   raise(slot: number): void { this.once.run("raise", slot, () => this.slots.forEach((s, i) => s.el.classList.toggle("up", i === slot))); }
+
+  /** XP came in from a chest: the bar flares up. */
+  xpFlare(): void {
+    const bar = this.xp.parentElement!;
+    bar.classList.remove("flare");
+    void bar.offsetWidth;
+    bar.classList.add("flare");
+  }
 
   toast(text: string, tone: "" | "good" | "bad" = ""): void {
     const t = h("div", tone, text);

@@ -1,4 +1,5 @@
 import { ball, box, cap, cone, cyl, horn, keys, lathe, lerp, limb, mat, node, plate, put, ring, shell, sin, cos, tube } from "./kit.js";
+import { ultraShield } from "./weapons.js";
 
 /** Share of the walk a foot spends on the ground. Over half, so both are down for a moment. */
 const PLANT = 0.54;
@@ -58,6 +59,7 @@ export function marine() {
     steel: mat("#8b93a8", "#5f667c", { id: 15, gloss: 1 }), white: mat("#f3ecdc", "#d5cbb6", { id: 16 }), red: mat("#c4261f", "#8d1518", { id: 17 }),
     eye: mat("#ff3b22", "#ff7a3a", { id: 30, emit: 1 }), gun: mat("#3d3b49", "#292733", { id: 18, gloss: 1 }), blueGlow: mat("#7fe6ff", "#c8fbff", { id: 31, emit: 1 }),
     wax: mat("#b31d22", "#7d1016", { id: 19 }), paper: mat("#efe0b8", "#cdb98a", { id: 20 }),
+    stone: mat("#8a7466", "#675449", { id: 25 }), stone2: mat("#6d5a55", "#4e3f42", { id: 26 }),
   };
   const root = node(null);
   const hips = node(root, [0, 0.92, 0]);
@@ -166,6 +168,32 @@ export function marine() {
   put(hammer, box(0.3, 0.5, 0.3, 0.05), M.steel, [0, 0, 0.5]);
   put(hammer, box(0.33, 0.12, 0.33, 0.03), M.gold, [0, 0.0, 0.5]);
   for (const s of [-1, 1]) put(hammer, box(0.24, 0.05, 0.24, 0.02), M.blueGlow, [0, s * 0.26, 0.5]);
+  // The power sword he falls on and rises by. Its origin is the grip, the blade hangs down -Y; it moves in root space
+  const sword = node(root);
+  const BLADE = 1.06;
+  const edge = (w, top, tip) => [[-w * 0.82, top], [-w, top - 0.2], [-w * 0.94, tip + 0.24], [0, tip], [w * 0.94, tip + 0.24], [w, top - 0.2], [w * 0.82, top]];
+  const stub = (w, top, end) => [[-w * 0.82, top], [-w, top - 0.2], [-w * 0.95, end], [w * 0.95, end], [w, top - 0.2], [w * 0.82, top]];
+  const whole = [put(sword, plate(edge(0.1, -0.16, -0.16 - BLADE), 0.018, 0.004), M.blueGlow), put(sword, plate(edge(0.068, -0.14, -0.1 - BLADE), 0.05, 0.012), M.white)];
+  // Drawn in anger it burns blue from end to end
+  const lit = [put(sword, plate(edge(0.125, -0.16, -0.26 - BLADE), 0.02, 0.005), M.blueGlow), put(sword, plate(edge(0.08, -0.14, -0.14 - BLADE), 0.055, 0.012), mat("#3f9bff", "#1f63e0", { id: 32, emit: 1 }))];
+  const shield = ultraShield(root);
+  // In the ground: no tip, and the floor broken up around the blade
+  const SUNK = 1.06;
+  const stuck = [put(sword, plate(stub(0.1, -0.16, -SUNK), 0.018, 0.004), M.blueGlow), put(sword, plate(stub(0.068, -0.14, -SUNK), 0.05, 0.012), M.white)];
+  const rubble = node(root);
+  [[-0.13, 0.05, 0.075, 0.5], [-0.05, 0.1, 0.06, 2.2], [0.07, 0.09, 0.08, 1.2], [0.15, 0.0, 0.055, 2.9], [0.06, -0.09, 0.06, 0.2], [-0.09, -0.07, 0.065, 1.7]].forEach(([x, z, k, a], i) =>
+    put(rubble, plate([[-k, 0], [-k * 0.5, k * 0.9], [k * 0.4, k * 1.1], [k, k * 0.3], [k * 0.8, 0]], k * 0.9, 0.01), i % 2 ? M.stone : M.stone2, [x, 0, z], [0.25, a, 0]));
+  put(sword, plate([[-0.022, -0.2], [0.022, -0.2], [0.016, -0.78], [0, -0.86], [-0.016, -0.78]], 0.082, 0.004), M.steel);
+  put(sword, cyl(0.036, 0.04, 0.27, 12), M.red, [0, 0.0, 0]);
+  for (const y of [-0.07, 0.0, 0.07]) put(sword, ring(0.039, 0.011), M.gold, [0, y, 0], [Math.PI / 2, 0, 0]);
+  put(sword, ball(0.068, 0.06, 0.068), M.gold, [0, 0.17, 0]);
+  put(sword, ball(0.036, 0.036, 0.078), M.red, [0, 0.17, 0]);
+  // Crossguard: the eagle with its wings out, the same from both sides
+  for (const s of [-1, 1])
+    for (let i = 0; i < 3; i++)
+      put(sword, plate([[0, -0.03], [s * (0.24 - i * 0.07), -0.026], [s * (0.34 - i * 0.085), 0.04], [s * (0.22 - i * 0.06), 0.026], [0, 0.03]], 0.085 - i * 0.014, 0.006), M.gold, [0, -0.145 - i * 0.045, 0], [0, 0, s * (0.16 - i * 0.3)]);
+  put(sword, ball(0.062, 0.1, 0.07), M.gold, [0, -0.17, 0]);
+  for (const z of [-1, 1]) put(sword, ball(0.03, 0.035, 0.02), M.red, [0, -0.16, z * 0.066]);
 
   // ---------------------------------------------------------------- pose
   const stance = 0.24;
@@ -189,11 +217,32 @@ export function marine() {
     gun.updateMatrix();
     const grip = (z, y, x = 0) => { const v = gun.position.clone().set(x, y, z).applyMatrix4(gun.matrix); return [v.x, v.y, v.z]; };
     const tool = p.tool ?? "gun";
-    gun.visible = tool === "gun" || tool === "claw";
+    gun.visible = tool === "gun" || tool === "claw" || tool === "shield";
     claw.visible = brute.visible = tool === "claw";
     for (const m of arms[0].plate) m.visible = tool !== "claw";
     hammer.visible = tool === "hammer";
-    if (tool === "hammer") {
+    sword.visible = tool === "sword";
+    rubble.visible = sword.visible && p.stuck > 0.99;
+    for (const m of whole) m.visible = !rubble.visible && !p.lit;
+    for (const m of lit) m.visible = !!p.lit;
+    shield.visible = tool === "shield";
+    for (const m of stuck) m.visible = rubble.visible;
+    /** From root space, where swords and shields are placed, to the chest the arms hang on. */
+    const toChest = (g, q) => {
+      for (const n of [hips, spine, chest]) n.updateMatrix();
+      const v = g.position.clone().set(...q).applyMatrix4(hips.matrix.clone().multiply(spine.matrix).multiply(chest.matrix).invert());
+      return [v.x, v.y, v.z];
+    };
+    if (tool === "shield") {
+      const k = p.shield;
+      shield.position.set(k[0], k[1], k[2]);
+      shield.rotation.set(k[3], k[4], k[5], "YXZ");
+      shield.updateMatrix();
+      const v = shield.position.clone().set(0.04, 0.02, -0.12).applyMatrix4(shield.matrix);
+      shield.position.set(k[0], k[1], k[2]);
+      arms[0].reach(toChest(shield.clone(), [v.x, v.y, v.z]), [-1, -0.5, -0.2], [0, k[4], 0]);
+      arms[1].reach(grip(-0.16, -0.12), [1, -0.7, -0.5], [g[3], g[4], 0]);
+    } else if (tool === "hammer") {
       const k = p.hammer;
       hammer.position.set(k[0], k[1], k[2]);
       hammer.rotation.set(k[3], k[4], k[5], "YXZ");
@@ -201,6 +250,15 @@ export function marine() {
       const at = (z) => { const v = hammer.position.clone().set(0, 0, z).applyMatrix4(hammer.matrix); return [v.x, v.y, v.z]; };
       arms[1].reach(at(0.08), [1, -0.6, -0.2]);
       arms[0].reach(at(-0.32), [-1, -0.6, -0.2]);
+    } else if (tool === "sword") {
+      // Sword and hands are given in root space: the blade stays in the ground while he breathes
+      const k = p.sword;
+      rubble.position.set(k[0] + 0.05, 0, k[2] - 0.1);
+      sword.position.set(k[0], k[1], k[2]);
+      sword.rotation.set(k[3], k[4], k[5], "YXZ");
+      const at = (q) => toChest(sword.clone(), q);
+      arms[1].reach(at(k), p.poleR ?? [1, -0.5, -0.4], p.rotR ?? [0, 0, 0]);
+      arms[0].reach(at(p.palm), [-1, -0.5, -0.1], p.rotL ?? [0, 0, 0]);
     } else {
       arms[1].reach(p.handR ?? grip(-0.16, -0.12), [1, -0.7, -0.5], [g[3], g[4], 0]);
       arms[0].reach(p.handL ?? grip(0.26, -0.08), [-1, -0.8, 0.1], p.rotL ?? [g[3], g[4], 0]);
@@ -208,6 +266,11 @@ export function marine() {
   }
 
   const aim = [0.16, 0.06, 0.5, 0, 0, 0];
+  // Beaten: right knee and toes on the ground, left boot flat, the weight on the sword
+  const DOWN = { stuck: 1, hy: -0.28, hz: -0.02, hipPitch: 0.1, hipTurn: 0.12, bend: 0.27, turn: -0.04, sway: -0.05, nod: 0.2, look: -0.06, shrug: -0.06, pack: 0.04, fl: [-0.27, 0, 0.36, 0], fr: [0.24, 0.2, -0.38, 1.15], sword: [0.5, 1.06, 0.5, 0.1, 0, 0.06], palm: [-0.3, 0.72, 0.5], rotL: [0.9, 0, 0.2] };
+  const idle = { stuck: 0, hy: 0.012, hz: 0, hipPitch: 0, hipTurn: 0, bend: 0.07, turn: -0.08, sway: 0, nod: -0.03, look: 0.1, shrug: 0, pack: 0, fl: [-0.27, 0, 0.14, 0], fr: [0.27, 0, -0.12, 0] };
+  /** Between whole poses: [[time, pose], ...] */
+  const act = (t, list) => Object.fromEntries(Object.keys(list[0][1]).map((k) => [k, keys(t, list.map(([at, p]) => [at, p[k]]))]));
   const anims = {
     // Feet never move; the chest fills, then plates and gun follow
     idle: [8, (t) => pose({ hy: 0.012 + sin(t) * 0.008, bend: 0.07 + sin(t) * 0.022, turn: -0.08, shrug: sin(t - 0.12) * 0.045, pack: sin(t - 0.1) * -0.02, nod: -0.03 - sin(t) * 0.015, look: 0.1, fl: [-0.27, 0, 0.14], fr: [0.27, 0, -0.12], gun: [0.06, -0.12 + sin(t - 0.1) * 0.018, 0.42, 0.1, -0.75, 0.12] })],
@@ -255,6 +318,51 @@ export function marine() {
     }],
     dash: [2, (t) => pose({ hy: -0.2, hz: 0.1, bend: 0.6 + t * 0.1, nod: -0.45, fl: [-0.2, 0.05, 0.45, -0.2], fr: [0.2, 0.18, -0.62, 1.0], gun: [0.12, -0.12, 0.42, -0.2, -0.45, 0.1] })],
     hit: [2, (t) => { const k = 1 - t; pose({ hy: -0.09 * k - 0.02, hz: -0.09 * k, bend: -0.3 * k, turn: 0.3 * k, nod: -0.25 * k, sway: 0.12 * k, fl: [-0.26, 0, 0.2], fr: [0.28, 0, -0.3], gun: [0.2, -0.02, 0.4, -0.35 * k, -0.6, 0.3 * k], shrug: 0.12 * k }); }],
+    // The legs give way; he rams the sword into the floor and hangs on to it
+    kneel: [8, (t) => {
+      const hurt = { ...idle, hy: -0.05, hz: -0.1, bend: -0.2, turn: 0.22, sway: 0.1, nod: -0.25, shrug: 0.1, fl: [-0.27, 0, 0.3, 0], fr: [0.27, 0.05, -0.26, 0.15], sword: [0.68, 1.2, 0.2, -0.7, 0, 0.5], palm: [-0.62, 1.05, 0.34], rotL: [0, 0, 0] };
+      const reel = { ...hurt, stuck: 0, hy: -0.13, hz: -0.06, bend: 0.1, turn: -0.1, nod: 0.1, fl: [-0.27, 0, 0.36, 0], fr: [0.26, 0.13, -0.34, 0.6], sword: [0.62, 1.55, 0.42, 0.0, 0, 0.1], palm: [-0.5, 1.0, 0.42] };
+      const hitFloor = { ...DOWN, hy: -0.3, bend: 0.5, nod: 0.05, shrug: 0.1, pack: 0.14, sword: [0.5, 1.06, 0.5, 0.1, 0, 0.06], palm: [-0.34, 0.68, 0.52] };
+      pose({ tool: "sword", ...act(t, [[0, hurt], [0.3, reel], [0.58, hitFloor], [0.72, hitFloor], [1, { ...DOWN, sword: DOWN.sword }]]) });
+    }],
+    knocked: [8, (t) => {
+      const b = 0.5 - 0.5 * cos(t); // one heavy breath
+      const late = 0.5 - 0.5 * cos(t - 0.1);
+      pose({ tool: "sword", ...DOWN, bend: DOWN.bend - b * 0.09, nod: DOWN.nod + late * 0.05, shrug: DOWN.shrug + late * 0.13, pack: DOWN.pack - late * 0.05 });
+    }],
+    // Lifts his head, gets his feet under him, and shows the sky the blade
+    rise: [8, (t, i) => {
+      if (i === 7) return anims.idle[1](0);
+      const wake = { ...DOWN, bend: 0.14, nod: -0.3, shrug: 0.08 };
+      const push = { ...DOWN, hy: -0.2, hz: 0.06, bend: 0.36, nod: -0.25, fr: [0.26, 0.16, -0.3, 0.8] };
+      const up = { ...idle, hy: 0.0, bend: -0.1, turn: 0.16, nod: -0.38, look: 0.0, shrug: 0.1, fl: [-0.28, 0, 0.24, 0], fr: [0.28, 0, -0.2, 0], sword: [0.62, 2.03, 0.1, -3.14, 0, 0.16], palm: [-0.64, 0.98, 0.16], rotL: [0, 0, 0] };
+      const half = { ...up, hy: -0.08, bend: 0.1, nod: -0.25, fr: [0.28, 0.1, -0.24, 0.45], sword: [0.66, 1.5, 0.6, -1.7, 0, 0.1] };
+      const ease = { ...up, ...idle, sword: [0.64, 1.14, 0.36, -0.9, 0, 0.3], palm: [-0.5, 1.05, 0.3] };
+      pose({ tool: "sword", ...act(t, [[0, DOWN], [1 / 7, wake], [2 / 7, push], [3 / 7, half], [4 / 7, up], [5 / 7, { ...up, hy: 0.02, bend: -0.13 }], [6 / 7, ease]]) });
+    }],
+    // One flat cut from side to side with the whole body behind it. The blade is [hand, lift, yaw, roll]
+    sword: [8, (t) => {
+      const yaw = keys(t, [[0, 1.5], [0.15, 2.15], [0.42, -0.1], [0.58, -1.5], [0.76, -1.75], [1, -0.9]]);
+      const go = keys(t, [[0, 0], [0.15, -0.35], [0.42, 1], [0.76, 0.95], [1, 0.1]]);
+      const turn = keys(t, [[0, 0.5], [0.15, 0.95], [0.42, -0.35], [0.58, -0.95], [0.76, -1], [1, -0.3]]);
+      const hand = keys(t, [[0, [0.72, 1.3, 0.2]], [0.15, [0.82, 1.5, -0.14]], [0.42, [0.2, 1.22, 0.78]], [0.58, [-0.26, 1.1, 0.68]], [0.76, [-0.34, 1.06, 0.58]], [1, [0.3, 1.1, 0.5]]]);
+      const lunge = Math.max(0, go);
+      pose({ tool: "sword", lit: true, stuck: 0, hy: -0.08 - 0.12 * lunge, hz: 0.14 * go, hipTurn: turn * 0.3, bend: 0.1 + 0.2 * lunge, turn: turn * 0.75, look: -turn * 0.8, nod: -0.16 * lunge, shrug: 0.08 * Math.abs(turn),
+        fl: [-0.28, 0, 0.14 + 0.32 * lunge], fr: [0.3, 0, -0.3, 0.3 * lunge], sword: [...hand, -1.57 - 0.3 * (1 - lunge), yaw, 0], palm: keys(t, [[0, [-0.5, 1.15, 0.45]], [0.15, [-0.3, 1.25, 0.55]], [0.5, [-0.78, 1.1, -0.1]], [1, [-0.55, 1.05, 0.25]]]) });
+    }],
+    // Shield drawn back to the shoulder, then the whole weight goes through it
+    bash: [7, (t) => {
+      const k = keys(t, [[0, -0.4], [0.17, -1], [0.34, 1], [0.66, 1], [1, 0]]);
+      const f = Math.max(0, k);
+      pose({ tool: "shield", hy: -0.1 - 0.1 * f, hz: 0.24 * k, hipTurn: 0.2 * k, bend: 0.12 + 0.3 * f, turn: 0.55 * k, look: -0.45 * k, nod: -0.24 * f, shrug: 0.12 * f, fl: [-0.28, 0, 0.16 + 0.42 * f], fr: [0.3, 0, -0.34, 0.35 * f],
+        gun: [0.46, -0.24, 0.02, 0.75, 0.25, 0], shield: [-0.3 + 0.24 * k, 1.2 + 0.04 * f, 0.58 + 0.42 * k, -0.06 - 0.1 * f, -0.3 * (1 - f), 0.06 * k] });
+    }],
+    // Behind the shield at a run
+    charge: [8, (t) => {
+      const m = march(t);
+      pose({ ...m, tool: "shield", hy: m.hy - 0.12, hz: 0.1, bend: 0.5 - m.late * 0.03, turn: 0.35, look: -0.3, nod: -0.4, hipTurn: m.hipTurn * 0.8,
+        gun: [0.44, -0.2, -0.04 + cos(t) * 0.1, 0.8, 0.2, 0], shield: [-0.1 + sin(t) * 0.03, 1.08 + m.late * 0.03, 0.9, -0.16, -0.08, sin(t) * 0.05] });
+    }],
     die: [8, (t) => {
       const f = keys(t, [[0, 0], [0.15, -0.12], [0.6, -1.5], [0.72, -1.36], [0.85, -1.52], [1, -1.52]]);
       const up = keys(t, [[0, 0], [0.6, 1], [1, 1]]);

@@ -176,7 +176,7 @@ export class VortexSystem {
       });
     } else {
       this.state.players.forEach((player) => {
-        if (player.isDead) return;
+        if (!player.isTarget) return;
         const dist = Math.hypot(player.x - cx, player.y - cy);
         if (dist <= radius) {
           const c = applyCrit(vortex.explosionDamage, vortex.critRate, vortex.critDamage);
@@ -215,7 +215,7 @@ export class VortexSystem {
     const radius = vortexRadius(skillLevel) * cardRadiusMult;
     const pullForce = vortexPullForce(skillLevel);
     const hasExplosion = vortexHasExplosion(skillLevel);
-    const explosionDmg = vortexExplosionDamage(skillLevel) * cardDamageMult;
+    const explosionDmg = vortexExplosionDamage(skillLevel, faction) * cardDamageMult;
     const explosionRad = vortexExplosionRadius(skillLevel) * cardRadiusMult;
     const tier = vortexColorTier(skillLevel);
 

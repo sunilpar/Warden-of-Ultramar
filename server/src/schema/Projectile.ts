@@ -40,6 +40,9 @@ export class Projectile extends Schema {
   radius: number = 7;
   /** Remaining travel distance before despawn (px). */
   remainingRange: number = 0;
+  /** Flying arcs only: half the width, and the whole flight, over which the damage fades. */
+  half: number = 0;
+  fullRange: number = 0;
   /** Remaining chain bounces (0 = no more chain). */
   chainRemaining: number = 0;
   /** Ids already hit (prevents hitting the same target twice). */

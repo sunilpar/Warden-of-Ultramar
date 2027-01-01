@@ -44,6 +44,9 @@ export function saveLook(): void {
 export const VIEW_HEIGHT = 540;
 /** Closer on a small screen. */
 export const VIEW_PHONE = 470;
+/** The lobby, nearly all of it. */
+export const VIEW_HALL = 860;
+export const VIEW_HALL_PHONE = 760;
 export const VIEW_MIN = 380;
 export const VIEW_MAX = 720;
 

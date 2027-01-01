@@ -4,7 +4,7 @@ import { icon } from "../ui/icons";
 
 type Vec = { x: number; y: number };
 
-/** One on-screen stick. It stays where it is and answers only to a finger that lands in its circle. */
+/** One on-screen stick. It comes to the finger that starts it, and goes home when that finger lifts. */
 class Stick {
   readonly el: HTMLElement;
   private knob = h("i");
@@ -28,6 +28,10 @@ class Stick {
     const r = this.el.getBoundingClientRect();
     this.reach = r.width * 0.42;
     this.from = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    if (!this.covers(e)) {
+      this.el.style.translate = `${e.clientX - this.from.x}px ${e.clientY - this.from.y}px`;
+      this.from = { x: e.clientX, y: e.clientY };
+    }
     this.el.classList.add("on");
     this.move(e);
   }
@@ -44,16 +48,21 @@ class Stick {
     this.finger = -1;
     this.value = null;
     this.knob.style.translate = "0 0";
+    this.el.style.translate = "";
     this.el.classList.remove("on");
   }
 }
 
+/** How much of the screen, from the left, starts a walk. */
+const WALK_ZONE = 0.4;
 /** Dragging this far off a card aims it, in pixels. Back inside, the game aims again. */
 const DRAG = 16;
 type Shot = { slot: number; aim: Vec | null };
+/** A card held this long is held on purpose, ms. */
+const HOLD = 220;
 
 /**
- * Fingers: a stick to walk on the left, the cards at the bottom right, and buttons for the bag
+ * Fingers: the left of the screen to walk, the cards at the bottom right, and buttons for the bag
  * and the character on the minimap. Two fingers spread on the world: full screen. Pinched: back. A card goes off when the finger lets go of it, so
  * it can be aimed first. The cards are the HUD's own slots, moved by style.css.
  */
@@ -61,13 +70,14 @@ export class Touch {
   /** True while a finger is what the player last used. */
   using = false;
   private left = new Stick("walk");
-  private cards = new Map<number, Shot & { x: number; y: number }>();
+  private cards = new Map<number, Shot & { x: number; y: number; at: number; /** Already went off while held. */ spent: boolean }>();
   private shots: Shot[] = [];
 
   /** The last fingers put down on the world itself. */
   private spread = new Map<number, Vec & { at: number }>();
   private apart = 0;
   private wish: boolean | null = null;
+  private badge = h("b", "badge");
 
   constructor(root: HTMLElement, act: { bag(): void; sheet(): void; full(on: boolean): void }) {
     const corner = (cls: string, label: string, name: "bag" | "person") => {
@@ -81,7 +91,9 @@ export class Touch {
     const bag = now(corner("to-bag", "Inventory", "bag"), act.bag);
     bag.dataset.bag = "";
     root.prepend(h("div", "touch-ui", this.left.el));
-    root.append(bag, now(corner("to-sheet", "Character", "person"), act.sheet), h("div", "turn-phone", "Turn your phone sideways"));
+    const sheet = now(corner("to-sheet", "Character", "person"), act.sheet);
+    sheet.append(this.badge);
+    root.append(bag, sheet, h("div", "turn-phone", "Turn your phone sideways"));
     this.use(PHONE);
     addEventListener("pointerdown", (e) => {
       this.use(e.pointerType === "touch");
@@ -102,7 +114,7 @@ export class Touch {
       if (this.wish !== null) act.full(this.wish);
       this.pinchEnd(e);
       const c = this.cards.get(e.pointerId);
-      if (c) this.shots.push({ slot: c.slot, aim: c.aim });
+      if (c && !c.spent) this.shots.push({ slot: c.slot, aim: c.aim });
       this.cards.delete(e.pointerId);
     });
     addEventListener("pointercancel", (e) => { this.left.end(e.pointerId); this.pinchEnd(e); this.cards.delete(e.pointerId); });
@@ -116,6 +128,7 @@ export class Touch {
     const [a, b] = [...this.spread.values()];
     if (this.spread.size !== 2 || Math.abs(a.at - b.at) > 350) return;
     this.apart = Math.max(30, Math.hypot(a.x - b.x, a.y - b.y));
+    for (const id of this.spread.keys()) this.left.end(id);
   }
   private pinchMove(e: PointerEvent): void {
     const f = this.spread.get(e.pointerId);
@@ -145,13 +158,21 @@ export class Touch {
     this.shots.length = 0;
   }
 
-  /** A finger on the world. On the stick it starts to walk, and nothing under the stick gets the touch. */
+  /** Skill points to spend, on the character button. */
+  points(n: number): void {
+    this.badge.textContent = n > 9 ? "9+" : String(n);
+    this.badge.classList.toggle("on", n > 0);
+  }
+
+  /** Is this finger on the stick itself? Then nothing under it gets the touch. */
+  onStick(e: PointerEvent): boolean { return this.left.covers(e); }
+  /** A finger on the world, on nothing else: on the left it starts to walk. */
   walk(e: PointerEvent): boolean {
-    if (!this.left.covers(e)) return false;
+    if (this.apart || (!this.left.covers(e) && e.clientX > innerWidth * WALK_ZONE)) return false;
     this.left.begin(e);
     return true;
   }
-  press(slot: number, e: PointerEvent): void { this.cards.set(e.pointerId, { slot, x: e.clientX, y: e.clientY, aim: null }); }
+  press(slot: number, e: PointerEvent): void { this.cards.set(e.pointerId, { slot, x: e.clientX, y: e.clientY, aim: null, at: performance.now(), spent: false }); }
 
   get move(): Vec { return this.left.value ?? { x: 0, y: 0 }; }
   /** The card being aimed right now. */
@@ -161,6 +182,14 @@ export class Touch {
   }
   /** The slot under a finger, or -1. */
   get holding(): number { return this.cards.values().next().value?.slot ?? -1; }
+  /** Is a finger still on this card? */
+  holds(slot: number): boolean { return [...this.cards.values()].some((c) => c.slot === slot); }
+  /** The card a finger has rested on for a while, or null. `use` it, and letting go does nothing more. */
+  get rested(): (Shot & { use(): void }) | null {
+    const now = performance.now();
+    for (const c of this.cards.values()) if (!c.spent && now - c.at > HOLD) return { slot: c.slot, aim: c.aim, use: () => { c.spent = true; } };
+    return null;
+  }
   /** Cards let go since the last frame. */
   take(): Shot[] { return this.shots.splice(0); }
 }

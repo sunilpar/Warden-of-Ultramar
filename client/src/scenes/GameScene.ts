@@ -107,6 +107,7 @@ import {
   spawnSlamSprite,
   updateSlamFrame,
 } from "../vfx/castVfx";
+import { spawnConeVfx, spawnServoVolley } from "../vfx/weaponVfx";
 
 import {
   bindKeyboard,
@@ -929,6 +930,8 @@ export class GameScene extends Phaser.Scene {
       if (cast.skillId === "claw") {
         if (!this.anims.exists("claw_small")) createClawAnimations(this);
         this.clawEntities[castId] = spawnClawVfx(this, cast);
+      } else if (cast.skillId === "sword" || cast.skillId === "bash") {
+        this.clawEntities[castId] = spawnConeVfx(this, cast) as any;
       } else if (cast.skillId === "heal") {
         this.clawEntities[castId] = spawnHealVfx(this, cast) as any;
       } else if (cast.skillId === "pulse") {
@@ -950,6 +953,17 @@ export class GameScene extends Phaser.Scene {
         (entity as any).destroy?.();
         delete this.clawEntities[castId];
       }
+    });
+
+    cb.onAdd("servos", (swarm: any, casterId: string) => {
+      let volley = swarm.volley;
+      cb.onChange(swarm, () => {
+        if (swarm.volley === volley) return;
+        volley = swarm.volley;
+        const s = this.room.state as any;
+        const caster = s.players.get(casterId) ?? s.enemies.get(casterId);
+        if (caster) spawnServoVolley(this, caster, swarm);
+      });
     });
 
     cb.onAdd("shockCasts", (shock: any, shockId: string) => {
@@ -1102,6 +1116,10 @@ export class GameScene extends Phaser.Scene {
       }
     });
 
+    (this.room as any).onMessage(
+      "noTarget",
+      () => {}, // the Three client shows a note
+    );
     (this.room as any).onMessage(
       "mapTransition",
       (msg: { from?: string; to?: string } | string) => {

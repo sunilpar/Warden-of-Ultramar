@@ -12,6 +12,8 @@ export interface Guide { x: number; y: number; icon: IconName; label: string; co
 export interface Bar {
   x: number; y: number; hp: number; /** Health before the last blow, on its way down. */ chip: number; max: number; shield: number; maxShield: number;
   name?: string; level?: number; elite?: boolean; friend?: boolean; showBar?: boolean;
+  /** The Aegis over a knocked player: the share of its time still to go. */
+  holy?: number;
 }
 
 /** Text and bars over the world, on a plain 2D canvas: always sharp. */
@@ -112,7 +114,7 @@ export class Overlay {
   private bar(b: Bar, s: number): void {
     const g = this.g;
     const [x, y] = this.stage.toScreen(b.x, b.y);
-    const w = (b.elite ? 160 : b.friend ? 104 : 78) * s;
+    const w = (b.elite ? 160 : b.holy !== undefined ? 120 : b.friend ? 104 : 78) * s;
     const h = (b.elite ? 13 : b.friend ? 11 : 9) * s;
     if (b.showBar !== false) {
       const skew = h * 0.7;
@@ -137,7 +139,7 @@ export class Overlay {
         g.fill();
       }
       if (k > 0) {
-        const [hi, lo] = b.friend ? ["#7be04b", "#3f9a2c"] : b.elite ? ["#ffb52e", "#d96a10"] : ["#f2463c", "#a81824"];
+        const [hi, lo] = b.holy !== undefined ? ["#ffe27a", "#e09a18"] : b.friend ? ["#7be04b", "#3f9a2c"] : b.elite ? ["#ffb52e", "#d96a10"] : ["#f2463c", "#a81824"];
         g.fillStyle = lo;
         shape(l, y, l + w * k, y + h);
         g.fill();
@@ -155,10 +157,26 @@ export class Overlay {
         shape(l + skew, top, l + skew + w * Math.max(0, Math.min(1, b.shield / b.maxShield)), top + tall);
         g.fill();
       }
+      if (b.holy !== undefined) this.clock(l + w + 30 * s, y + h / 2, 21 * s, b.holy);
       if (b.elite) this.badge(l + w + 30 * s, y + h * 0.2, 19 * s, "skull", "#ff8a1f");
       if (b.level) this.text(String(b.level), l - 10 * s, y + h * 0.5, (b.elite ? 26 : 19) * s, b.elite ? "#ffd21f" : "#fff6e6");
     }
     if (b.name) this.text(b.name, x, y - (b.showBar === false ? 0 : (b.elite ? 26 : 22) * s), (b.elite ? 28 : 19) * s, b.elite ? "#ffd21f" : "#fff6e6");
+  }
+
+  /** Seconds the Aegis must still hold: a coin that fills with gold. */
+  private clock(x: number, y: number, r: number, left: number): void {
+    const g = this.g;
+    g.fillStyle = INK;
+    g.beginPath();
+    g.arc(x, y, r * 1.22, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#ffc928";
+    g.beginPath();
+    g.moveTo(x, y);
+    g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + (1 - left) * Math.PI * 2);
+    g.fill();
+    this.text(String(Math.max(1, Math.ceil(left * 5))), x, y + r * 0.08, r * 1.5, "#fff6e6", 0.3);
   }
 
   private num(n: Num, dt: number, s: number): void {

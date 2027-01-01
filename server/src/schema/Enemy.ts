@@ -28,6 +28,7 @@ import {
   getSkillHitFeedback,
   MAX_SKILL_LEVEL,
 } from "../config/skillDefs";
+import type { Charge } from "../systems/BashSystem";
 import { ENEMY_STATS, type EnemyTypeId } from "../config/enemyStats";
 
 export class Enemy extends Schema {
@@ -112,6 +113,10 @@ export class Enemy extends Schema {
 
   /** Server timestamp (ms) until which the enemy is invincible (dash i-frames). */
   @type("number") invincibleUntil: number = 0;
+
+  /** Running behind the shield, before the bash. */
+  @type("boolean") charging: boolean = false;
+  charge: Charge | null = null;
 
   // ---- Base stats (NOT synced — server-authoritative source of truth) ----
   baseMoveSpeed: number = 0;
@@ -212,7 +217,7 @@ export class Enemy extends Schema {
     this.aggroRadius = cfg.aggroRadius ?? 500;
 
     // ---- Skill pool + skill-level distribution (includes shield slot) ----
-    this.buildSkillPool(cfg.potentialSkills, level);
+    this.buildSkillPool(cfg.potentialSkills, level, cfg.startSkills);
 
     // ---- Shield: base + growth from distributed shield level ----
     // Each shield level point adds 20 shield (mirrors player SHIELD.AMOUNT_PER_LEVEL).
@@ -283,9 +288,9 @@ export class Enemy extends Schema {
     return this.sumModValues("inc_crit_damage", 0.3);
   }
 
-  /** Skill-damage multiplier bonus (inc_atk_damage). */
+  /** Skill-damage multiplier (inc_atk_damage). 1 without a card for the skill. */
   cardDamageBonus(skill: SkillId): number {
-    if (!this.hasCardFor(skill)) return 0;
+    if (!this.hasCardFor(skill)) return 1;
     return 1 + this.sumModValues("inc_atk_damage", 0.03);
   }
 
@@ -310,6 +315,14 @@ export class Enemy extends Schema {
   cardUniqueDamageMult(skill: SkillId): number {
     if (!this.hasCardFor(skill)) return 1;
     return this.card!.modIds.includes("wide_sweep") ? 0.5 : 1;
+  }
+
+  /** More health and shield, for larger parties. Call right after init(). */
+  toughen(mult: number): void {
+    this.maxHealth = Math.round(this.maxHealth * mult);
+    this.currentHealth = this.maxHealth;
+    this.maxShield = Math.round(this.maxShield * mult);
+    this.shield = this.maxShield;
   }
 
   /**
@@ -351,9 +364,9 @@ export class Enemy extends Schema {
    * so each later skill still gets at least 1; the last skill receives all
    * remaining points. Each pick is clamped to MAX_SKILL_LEVEL.
    */
-  private buildSkillPool(potential: SkillId[], level: number): void {
+  private buildSkillPool(potential: SkillId[], level: number, start = 1): void {
     // How many skills are unlocked: 1 at lvl 1-4, 2 at 5-9, 3 at 10-14, ...
-    const unlockedCount = Math.min(potential.length, 1 + Math.floor(level / 5));
+    const unlockedCount = Math.min(potential.length, start + Math.floor(level / 5));
 
     this.skillPool = potential.slice(0, unlockedCount);
     this.skillLevels = new Map();

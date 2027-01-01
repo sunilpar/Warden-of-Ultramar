@@ -105,6 +105,11 @@ export class MapSystem {
     return moveCircleWithCollision(x, y, dx, dy, radius, this.world);
   }
 
+  /** Where somebody ends up who walks `distance` from here that way: always free ground, never behind a wall. */
+  reach(x: number, y: number, angle: number, distance: number, radius: number): { x: number; y: number } {
+    return this.moveWithCollision(x, y, Math.cos(angle) * distance, Math.sin(angle) * distance, radius);
+  }
+
   /**
    * True if the given point is inside a solid tile. Used for line-of-
    * sight / dash wall checks.

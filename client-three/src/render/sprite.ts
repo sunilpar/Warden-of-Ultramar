@@ -179,7 +179,7 @@ export class InkSprite {
   readonly u: Record<string, THREE.IUniform>;
 
   constructor(
-    readonly art: SpriteArt,
+    public art: SpriteArt,
     opts: { shadow?: boolean; line?: number; grow?: number } = {},
   ) {
     const grow = opts.grow ?? 0;
@@ -240,6 +240,14 @@ export class InkSprite {
   /** Frame by column and row, counted from the top left of the sheet. */
   setFrame(col: number, row: number, cols: number, rows: number): void {
     this.u.uFrame.value.set(col / cols, 1 - (row + 1) / rows, 1 / cols, 1 / rows);
+  }
+
+  /** Draw from another sheet of loose frames from now on. */
+  use(art: SpriteArt): void {
+    if (art.map === this.art.map) return;
+    this.art = art;
+    this.u.uMap.value = art.map;
+    this.u.uData.value = art.data;
   }
 
   /** One loose frame of a packed sheet. */

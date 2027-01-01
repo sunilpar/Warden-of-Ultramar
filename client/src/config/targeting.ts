@@ -34,6 +34,9 @@ export const SKILL_TARGETING: Record<SkillId, TargetingMode> = {
   dash: "aim",
   claw: "aim",
   slam: "aim",
+  sword: "aim",
+  bash: "aim",
+  servo: "aim",
   // Self-centered — mouse position is irrelevant.
   heal: "self",
   pulse: "self",

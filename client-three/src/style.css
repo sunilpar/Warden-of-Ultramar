@@ -16,7 +16,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); 
 .overlay { pointer-events: none; }
 /* Layers of their own: moving one of these must not redraw the big HUD picture under it */
 .hud-frame, .cover, .slot > .card, .fill, .reticle, .sign, .tip, .drag { will-change: transform; }
-#loading { position: absolute; inset: 0; display: grid; place-items: center; background: var(--ink); color: var(--yellow); font: 400 calc(var(--u) * 5) var(--display); letter-spacing: 0.04em; }
 #ui { position: fixed; inset: 0; pointer-events: none; z-index: 2; }
 h1, h2, .btn, kbd, .level, .title-card, .elite-card, .toasts, .info, .points, .gauge-text { font-family: var(--display); font-weight: 400; letter-spacing: 0.04em; }
 
@@ -38,6 +37,8 @@ h1, h2, .btn, kbd, .level, .title-card, .elite-card, .toasts, .info, .points, .g
 .slot-wrap kbd { position: absolute; z-index: 1; bottom: 1.5%; translate: -50% 0; font-size: calc(var(--u) * 0.95); }
 .cover { position: absolute; inset: 0 0 auto; background: #140f1cd0; border-bottom: 2px solid var(--yellow); }
 .cover[style*="height: 0%"] { display: none; }
+/* A heal card that waits for kills says how many */
+.cover.kills::after { content: attr(data-sec); position: absolute; left: 0; right: 0; bottom: 4%; text-align: center; font: 400 calc(var(--u) * 1.15)/1 var(--display); white-space: nowrap; color: var(--paper); -webkit-text-stroke: 3px var(--ink); paint-order: stroke fill; }
 /* Hover lifts a card out of its frame. --sx and --sy slide it aside for one that is held over the row. */
 .slot > .card, .slot > .cover { translate: var(--sx, 0) var(--sy, 0); transition: translate 0.16s cubic-bezier(0.2, 0.9, 0.3, 1), scale 0.16s cubic-bezier(0.2, 1.4, 0.4, 1), rotate 0.16s, opacity 0.12s; }
 body:not(.holding) .slot:hover { z-index: 3; }
@@ -58,6 +59,11 @@ body:not(.holding) .slot:hover > .card { outline: 3px solid var(--paper); box-sh
 .level { position: absolute; left: 29%; top: 5%; min-width: 2em; text-align: center; color: var(--yellow); font-size: calc(var(--u) * 2.3); -webkit-text-stroke: calc(var(--u) * 0.45) var(--ink); paint-order: stroke fill; }
 .points { position: absolute; left: 39%; top: 4%; color: var(--paper); font-size: calc(var(--u) * 1.15); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
 
+.points { transform-origin: 0 50%; animation: nudge 0.7s ease-in-out infinite alternate; }
+.points:empty { display: none; }
+@keyframes nudge { from { transform: scale(1); color: var(--paper); } to { transform: scale(1.1); color: var(--yellow); } }
+.xp.flare i { animation: flare 0.5s; }
+@keyframes flare { from { filter: brightness(2.6) saturate(0.4); } }
 .points kbd { margin-left: 0.4em; -webkit-text-stroke: 0; }
 
 /* Key caps: the keyboard key, or the controller button while a controller is in use. */
@@ -72,36 +78,38 @@ kbd[data-key=""] { display: none; }
 .pad kbd[data-pad="Y"] { background: #f0b41c; color: var(--ink); }
 .for-pad, .pad .for-keys { display: none; }
 .pad .for-pad { display: block; }
+.pad .lc-pick kbd { margin-right: 0.15em; font-size: 0.85em; }
 .pad #game { cursor: none; }
 .pad .focus { outline: calc(var(--u) * 0.35) solid var(--paper); outline-offset: 2px; }
+/* Revive: the button over a knocked teammate, and the note a knocked player reads */
+.help-up { position: absolute; left: 0; top: 0; z-index: 6; display: flex; align-items: center; gap: 0.45em; padding: 0.25em 0.9em 0.2em; border: calc(var(--u) * 0.28) solid var(--ink); background: linear-gradient(#ffe27a, #f0a820); color: var(--ink); font: 400 calc(var(--u) * 2.1)/1.1 var(--display); letter-spacing: 0.05em; clip-path: polygon(4% 0, 100% 0, 96% 100%, 0 100%); cursor: pointer; visibility: hidden; pointer-events: none; }
+.help-up.on { visibility: visible; pointer-events: auto; animation: ask 0.5s ease-in-out infinite alternate; }
+.help-up kbd { font-size: 0.8em; }
+.touch .help-up { padding: 0.5em 1.3em; font-size: calc(var(--u) * 2.8); }
+.down-note { position: absolute; left: 50%; top: calc(var(--u) * 9); translate: -50% 0; display: none; text-align: center; font-size: calc(var(--u) * 1.6); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
+.down-note.on { display: block; animation: slide-in 0.3s; }
+.down-note strong { display: block; font: 400 calc(var(--u) * 4.4)/1 var(--display); letter-spacing: 0.04em; color: #ff6a4a; -webkit-text-stroke: calc(var(--u) * 0.8) var(--ink); }
+.down-note.blessed strong { color: #ffd23f; }
+.down-note p { margin: 0.3em 0 0.6em; }
+.down-clock { display: block; font: 400 calc(var(--u) * 6)/1 var(--display); color: var(--paper); -webkit-text-stroke: calc(var(--u) * 0.9) var(--ink); margin: -0.06em 0 0.12em; }
+.down-clock.late { color: #ff6a4a; animation: late 1s ease-in infinite; }
+@keyframes late { 0% { scale: 1.18; } 30%, 100% { scale: 1; } }
+.down-note .btn { -webkit-text-stroke: 0; pointer-events: auto; font-size: calc(var(--u) * 1.6); }
+.touch .down-note { top: calc(var(--u) * 7.5); left: 46%; }
+.party .fallen b { color: #ffd23f; }
 .reticle { position: absolute; left: 0; top: 0; width: calc(var(--u) * 2.4); height: calc(var(--u) * 2.4); margin: calc(var(--u) * -1.2); border: 3px solid var(--yellow); border-radius: 50%; outline: 3px solid var(--ink); background: radial-gradient(var(--paper) 0 14%, var(--ink) 15% 24%, transparent 25%); visibility: hidden; }
 .reticle.on { visibility: visible; }
 
 .card { position: relative; width: 100%; aspect-ratio: 128 / 200; background: var(--ink); border-radius: 7% / 4.5%; outline: 2px solid var(--ink); }
 .slot .card { height: 100%; aspect-ratio: auto; outline: 0; }
-.card-face { position: absolute; inset: 0; background-size: 900% 400%; image-rendering: auto; }
+.card-face { position: absolute; inset: 0; background-size: 900% 500%; image-rendering: auto; }
 /* The number sits in the hexagon at the foot of the border */
 .card-level { position: absolute; left: 0; right: 0; bottom: 6.6%; line-height: 0; text-align: center; letter-spacing: 0; font-family: var(--display); font-weight: 400; font-size: calc(var(--u) * 1.25); color: var(--yellow); -webkit-text-stroke: 4px var(--ink); paint-order: stroke fill; }
 .drag { position: fixed; z-index: 20; left: 0; top: 0; width: calc(var(--u) * 5); margin: calc(var(--u) * -4) 0 0 calc(var(--u) * -2.5); rotate: -5deg; pointer-events: none; }
 .tip { position: absolute; z-index: 21; display: none; width: max(320px, calc(var(--u) * 27)); gap: calc(var(--u) * 1.1); padding: calc(var(--u) * 1); background: var(--ink); border: 3px solid var(--rarity); font-size: max(13px, calc(var(--u) * 1.2)); }
 .tip.on { display: flex; align-items: flex-start; }
 .tip .card { flex: 0 0 30%; }
-.tip.loot { pointer-events: auto; }
 .tip .card-text { flex: 1; min-width: 0; }
-.tip.loot strong { padding-right: 1.8em; }
-.stash { position: absolute; right: calc(var(--u) * 0.8); top: calc(var(--u) * 0.8); width: calc(var(--u) * 3.2); height: calc(var(--u) * 3.2); padding: calc(var(--u) * 0.45); border: 0; background: var(--yellow); color: var(--ink); cursor: pointer; }
-.stash svg { display: block; width: 100%; height: 100%; }
-.stash:hover, .stash:focus-visible { background: var(--paper); }
-.stash:disabled { background: #40364a; color: #8a7f92; cursor: default; }
-.stash span { position: absolute; right: 0; bottom: calc(100% + 6px); display: none; align-items: center; gap: 0.5em; padding: 0.25em 0.7em; background: var(--yellow); color: var(--ink); font: 400 calc(var(--u) * 1.5) var(--display); letter-spacing: 0.04em; white-space: nowrap; }
-.stash:not(:disabled):hover span, .stash:not(:disabled):focus-visible span, .pad .stash:not(:disabled) span { display: flex; }
-/* Controller, loot a few steps away: just what it is and how to take it */
-.tip.brief { width: auto; }
-.tip.brief .card { flex: 0 0 calc(var(--u) * 3.4); }
-.tip.brief :is(p, dl, ul, .stash svg) { display: none; }
-.tip.brief .stash { position: static; width: auto; height: auto; padding: 0; background: none; }
-.tip.brief .stash span { position: static; }
-.tip.brief strong { padding: 0; }
 .card-text strong { display: block; font: 400 2em/1 var(--display); letter-spacing: 0.04em; }
 .card-text em { font-style: normal; color: var(--rarity); filter: brightness(1.25); }
 .card-text p { margin: 0.35em 0; color: #cfc3b4; font-weight: 400; }
@@ -120,6 +128,69 @@ kbd[data-key=""] { display: none; }
 .info { position: absolute; right: calc(var(--u) * 1.6); top: calc(var(--u) * 15.2); width: calc(var(--u) * 15); text-align: center; font-size: calc(var(--u) * 1.35); -webkit-text-stroke: 5px var(--ink); paint-order: stroke fill; }
 .info .map { width: max-content; margin: 0 auto calc(var(--u) * 0.3); padding: 0.05em 0.8em; background: var(--yellow); color: var(--ink); -webkit-text-stroke: 0; clip-path: polygon(4% 0, 100% 8%, 96% 100%, 0 92%); font-size: calc(var(--u) * 1.7); }
 .info .mod { font-size: calc(var(--u) * 1.1); color: #cbd6ff; }
+
+/* Loot being read: always here, under the minimap */
+.loot-card { --edge: calc(var(--u) * 0.3); position: absolute; z-index: 4; right: calc(var(--u) * 1.4); top: calc(var(--u) * 19.2); width: max(205px, calc(var(--u) * 17.5)); padding: calc(var(--u) * 0.9) calc(var(--u) * 0.9) calc(var(--u) * 0.9); pointer-events: auto; font-size: max(12px, calc(var(--u) * 1.2));
+  background: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--rarity) 26%, transparent) 1px, transparent 1.6px) 0 0 / 7px 7px, linear-gradient(160deg, color-mix(in srgb, var(--rarity) 34%, #191325), #191325 46%);
+  border: var(--edge) solid var(--rarity); outline: calc(var(--u) * 0.32) solid var(--ink); box-shadow: inset 0 0 0 2px var(--ink), 0 calc(var(--u) * 0.7) 0 calc(var(--u) * 0.2) #140f1c80; translate: 120% 0; visibility: hidden; transition: translate 0.2s cubic-bezier(0.5, 0, 0.9, 0.5), visibility 0.2s; }
+.loot-card.on { translate: 0 0; visibility: visible; transition: translate 0.28s cubic-bezier(0.2, 1.35, 0.4, 1), visibility 0s; }
+#ui:has(.loot-card.on) .info > :not(.map) { visibility: hidden; }
+.lc-body { display: grid; grid-template-columns: 36% 1fr; gap: 0 calc(var(--u) * 0.9); }
+.lc-art { align-self: start; margin: calc(var(--u) * -1.8) 0 0 calc(var(--u) * -0.5); rotate: -4deg; filter: drop-shadow(0 0 calc(var(--u) * 0.9) var(--rarity)); }
+.lc-art .card { overflow: hidden; box-shadow: 0 0 0 3px var(--ink); }
+.lc-art .card::after { content: ""; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 38%, #ffffffa0 47% 52%, transparent 61%); transform: translateX(-120%); }
+.deal .lc-art .card { animation: dealt 0.34s cubic-bezier(0.2, 1.2, 0.4, 1); }
+.deal .lc-art .card::after { animation: glint-once 0.75s 0.25s both; }
+.deal :is(.lc-body ul, .lc-worse, .lc-tag) { animation: slide-in 0.26s 0.06s both; }
+@keyframes dealt { from { transform: perspective(400px) rotateY(calc(var(--from, 1) * -100deg)) scale(0.7); } }
+@keyframes glint-once { from { transform: translateX(-120%); } to { transform: translateX(120%); } }
+@keyframes slide-in { from { opacity: 0; translate: calc(var(--u) * 2) 0; } }
+.loot-card header strong { display: block; font: 400 calc(var(--u) * 2.6)/0.95 var(--display); letter-spacing: 0.04em; -webkit-text-stroke: calc(var(--u) * 0.55) var(--ink); paint-order: stroke fill; }
+.loot-card header em { display: block; font-style: normal; font-weight: 700; color: color-mix(in srgb, var(--rarity) 62%, #fff); }
+.lc-tag { display: inline-block; margin: 0.3em 0 0; padding: 0.05em 0.7em; background: #4a3d55; color: var(--paper); font: 400 calc(var(--u) * 1.4)/1.4 var(--display); letter-spacing: 0.04em; clip-path: polygon(4% 0, 100% 0, 96% 100%, 0 100%); }
+.lc-tag.new { background: var(--blue); color: var(--ink); }
+.lc-tag.up { background: #8bf05a; color: var(--ink); }
+.lc-tag.down { background: #ff8a7a; color: var(--ink); }
+.lc-body ul { grid-column: 1 / -1; margin: calc(var(--u) * 0.6) 0 0; padding: 0; list-style: none; }
+.lc-body ul:empty { display: none; }
+.lc-body li { padding: 0.08em 0; color: #8bf05a; font-size: 1.12em; font-weight: 700; line-height: 1.35; }
+.lc-body li.plain { display: flex; justify-content: space-between; color: #d8cdbf; font-weight: 400; }
+.lc-body li b { color: var(--paper); }
+.lc-worse { grid-column: 1 / -1; margin: 0.2em 0 0; color: #ff9a8c; font-size: 0.92em; line-height: 1.25; }
+.lc-worse:empty { display: none; }
+/* Which one of the cards nearby */
+.lc-more { display: flex; align-items: center; justify-content: space-between; margin-top: calc(var(--u) * 0.6); font: 400 calc(var(--u) * 1.5)/1 var(--display); letter-spacing: 0.05em; color: #e6dccb; }
+.lc-more[hidden] { display: none; }
+.lc-more b { font-weight: 400; }
+.lc-more .for-keys { display: inline; margin-left: 0.5em; font-size: 0.85em; }
+.pad .lc-more .for-keys, .touch .lc-more .for-keys { display: none; }
+.lc-step { display: grid; place-items: center; width: calc(var(--u) * 3); height: calc(var(--u) * 2); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.lc-step i { width: calc(var(--u) * 0.95); height: calc(var(--u) * 0.95); border: solid var(--yellow); border-width: 0 0 calc(var(--u) * 0.36) calc(var(--u) * 0.36); rotate: 45deg; }
+.lc-step:last-child i { rotate: 225deg; }
+.pad .lc-step i { display: none; }
+.lc-full { display: none; }
+.lc-acts { display: grid; grid-template-columns: minmax(0, 1fr); gap: calc(var(--u) * 0.5); margin-top: calc(var(--u) * 0.7); }
+.lc-acts .btn { display: flex; align-items: center; justify-content: center; gap: 0.45em; width: 100%; padding: 0.3em 0 0.26em; }
+.lc-acts kbd { font-size: 0.8em; }
+.lc-acts .lc-equip { font-size: calc(var(--u) * 1.9); }
+.lc-acts .lc-add { font-size: calc(var(--u) * 1.45); white-space: nowrap; }
+.lc-acts .btn:disabled { background: #40364a; color: #8a7f92; cursor: default; }
+.lc-note { margin: 0.5em 0 0; text-align: center; color: var(--yellow); }
+.lc-note:empty { display: none; }
+.lc-close { display: none; }
+.lc-long { font-style: normal; white-space: pre; }
+.lc-pick { grid-column: 1 / -1; margin: 0.4em 0 0; font-size: 1.1em; }
+.lc-pick small { display: block; color: #b9adc4; }
+.loot-card.carrying header { grid-column: 1 / -1; }
+.loot-card.carrying .lc-add { display: none; }
+.loot-card.carrying .lc-equip { background: #4a3d55; color: var(--paper); }
+/* A card in hand: every slot asks for it */
+.carrying .slot { cursor: pointer; }
+.carrying .slot > .card { outline: 3px solid var(--yellow); animation: ask 0.55s ease-in-out infinite alternate; }
+@keyframes ask { from { filter: brightness(1); box-shadow: 0 0 0 0 #ffcf2400; } to { filter: brightness(1.22); box-shadow: 0 0 calc(var(--u) * 1.4) calc(var(--u) * 0.4) #ffcf24c0; } }
+.drag.home { transition: translate 0.3s cubic-bezier(0.2, 1.1, 0.4, 1); }
+.drag.home .card { animation: hang 0.7s ease-in-out infinite alternate; }
+
 .hunt { --tone: var(--yellow); position: absolute; left: 50%; top: 1.6vh; translate: -50% 0; display: none; align-items: center; gap: calc(var(--u) * 0.9); padding: calc(var(--u) * 0.5) calc(var(--u) * 1.8) calc(var(--u) * 0.5) calc(var(--u) * 0.7); background: var(--ink); clip-path: polygon(0 0, 100% 0, calc(100% - var(--u) * 1.1) 100%, calc(var(--u) * 0.5) 100%); color: var(--paper); font-family: var(--display); font-size: calc(var(--u) * 1.35); letter-spacing: 0.04em; line-height: 1; }
 .hunt:is(.kills, .elite, .exit) { display: flex; }
 .hunt.elite { --tone: #ff8a1f; }
@@ -326,6 +397,7 @@ html, body, #game, #ui, #ui * { touch-action: none; -webkit-touch-callout: none;
 .touch .slot.up::before { animation: none; opacity: 1; }
 .touch .slot.fire { animation: leap 0.34s cubic-bezier(0.2, 0.9, 0.3, 1); }
 @keyframes leap { 0% { transform: translateY(-22%) scale(1.16); filter: brightness(2.4); } 45% { transform: translateY(-34%) rotate(calc(var(--turn) * -0.6)) scale(1.22, 1.1); filter: brightness(1.5); } 100% { transform: rotate(var(--turn)); } }
+.touch .cover.kills::after { position: static; font-size: calc(var(--u) * 1.9) !important; }
 /* Waiting: a clock hand uncovers the card */
 .touch .cover { inset: 0; height: 100% !important; border: 0; border-radius: 7% / 4.5%; background: conic-gradient(transparent calc((1 - var(--left, 0)) * 360deg), #140f1cd8 0); display: grid; place-items: center; }
 .touch .cover[style*="height: 0%"] { display: none; }
@@ -362,6 +434,14 @@ html, body, #game, #ui, #ui * { touch-action: none; -webkit-touch-callout: none;
 .touch:has(.hud.on) .corner { display: block; }
 .to-bag { right: calc(var(--r) + var(--u) * 9); top: calc(var(--u) * 11.5); }
 .to-sheet { right: calc(var(--r) + var(--u) * 2.8); top: calc(var(--u) * 11.5); }
+/* Skill points to spend: it beats until somebody looks */
+.badge { position: absolute; right: calc(var(--u) * -0.9); top: calc(var(--u) * -0.9); display: none; min-width: calc(var(--u) * 2.2); height: calc(var(--u) * 2.2); padding: 0 calc(var(--u) * 0.4); border-radius: calc(var(--u) * 1.1); background: var(--red); color: #fff; box-shadow: 0 0 0 calc(var(--u) * 0.22) var(--paper), 0 0 0 calc(var(--u) * 0.45) var(--ink); font: 400 calc(var(--u) * 1.6)/calc(var(--u) * 2.3) var(--display); text-align: center; pointer-events: none; }
+.badge.on { display: block; animation: beat 0.9s ease-in-out infinite; }
+.badge.on::before { content: ""; position: absolute; inset: 0; border-radius: inherit; border: calc(var(--u) * 0.3) solid var(--yellow); animation: ripple 0.9s ease-out infinite; }
+.corner:has(.badge.on) { color: #fff; animation: lit 0.9s ease-in-out infinite; }
+@keyframes beat { 0%, 60%, 100% { transform: scale(1); } 20% { transform: scale(1.28); } 40% { transform: scale(0.96); } }
+@keyframes ripple { from { transform: scale(1); opacity: 1; } to { transform: scale(2.6); opacity: 0; } }
+@keyframes lit { 0%, 60%, 100% { filter: brightness(1); } 20% { filter: brightness(1.5); } }
 .corner:active { background: var(--yellow); color: var(--ink); }
 .touch:has(.panel.on) :is(.hunt, .info) { visibility: hidden; }
 
@@ -378,16 +458,44 @@ html, body, #game, #ui, #ui * { touch-action: none; -webkit-touch-callout: none;
 .touch .bag .grid { margin-top: calc(var(--u) * 1.6); }
 .touch .btn { font-size: calc(var(--u) * 2.2); }
 .touch .tip { max-width: calc(var(--u) * 40); }
-.touch .tip:not(.loot), .touch .tip.held { pointer-events: none; }
-.touch .tip.held .stash { display: none; } /* letting go takes it */
-.touch .tip.held { width: calc(var(--u) * 34); font-size: calc(var(--u) * 1.5); }
-.touch .stash:not(:disabled) span { display: flex; font-size: calc(var(--u) * 1.5); padding: 0.5em 0.7em; }
-/* Small: it hangs over the fight */
-.touch .tip.brief { padding: calc(var(--u) * 0.6); gap: calc(var(--u) * 0.7); border-width: 2px; font-size: calc(var(--u) * 1.15); }
-.touch .tip.brief .card { flex-basis: calc(var(--u) * 2.4); }
+.touch .tip { pointer-events: none; }
+/* Fits between the minimap and the hand: the hand never moves and is never covered */
+.touch .loot-card { --edge: calc(var(--u) * 0.25); right: calc(var(--r) + var(--u) * 1); top: calc(var(--u) * 16.2); width: calc(var(--u) * 15.5); max-height: calc(var(--u) * 12.6); padding: calc(var(--u) * 0.5); font-size: calc(var(--u) * 1.12); }
+.touch .loot-card.on { translate: var(--slide, 0) 0; }
+.touch .lc-body { grid-template-columns: calc(var(--u) * 3.7) 1fr; gap: 0 calc(var(--u) * 0.8); }
+.touch .lc-art { margin: 0; rotate: -3deg; }
+.touch .lc-art .card { box-shadow: 0 0 0 1.5px var(--ink); }
+.touch .loot-card header { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; gap: calc(var(--u) * 0.3) calc(var(--u) * 0.6); }
+.touch .loot-card header strong { flex: 1 0 100%; padding-right: calc(var(--u) * 2.4); font-size: calc(var(--u) * 1.8); -webkit-text-stroke-width: calc(var(--u) * 0.35); }
+.touch .lc-tag { margin: 0; font-size: calc(var(--u) * 1.5); }
+/* The card only says better or worse. Held, it opens its numbers beside it */
+.touch .lc-body > :is(ul, .lc-worse) { display: none; }
+.touch .lc-more { margin-top: calc(var(--u) * 0.2); font-size: calc(var(--u) * 1.3); }
+.touch .lc-step { position: relative; height: calc(var(--u) * 1.7); }
+.touch .lc-step::after { content: ""; position: absolute; inset: calc(var(--u) * -0.3) calc(var(--u) * -0.5); }
+.touch .reading .lc-full { display: block; position: absolute; right: calc(100% + var(--u) * 0.9); top: calc(var(--u) * -14.5); width: calc(var(--u) * 37); max-height: calc(var(--u) * 27); padding: calc(var(--u) * 1.1) calc(var(--u) * 1.3); overflow: hidden; background: var(--ink); border: calc(var(--u) * 0.3) solid var(--rarity); font-size: calc(var(--u) * 1.32); pointer-events: none; }
+.touch .reading .lc-full { columns: 2; column-gap: calc(var(--u) * 1.8); }
+.lc-full :is(dl, li, h4) { break-inside: avoid; }
+.lc-full h4 { break-after: avoid; margin: 0.7em 0 0.1em; font: 400 calc(var(--u) * 1.7)/1 var(--display); letter-spacing: 0.04em; color: var(--yellow); }
+.lc-full .lc-vs { margin: 0; padding: 0; list-style: none; color: #8bf05a; font-weight: 700; }
+.lc-full .lc-vs .bad { color: #ff9a8c; }
+.touch .lc-long { display: none; }
+.touch .lc-acts { grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 0.4); margin: calc(var(--u) * 0.35) 0 0; }
+.touch .carrying .lc-acts { grid-template-columns: 1fr; }
+.touch .lc-acts .btn { min-height: calc(var(--u) * 3); padding: 0 0.2em; font-size: calc(var(--u) * 1.5); white-space: nowrap; line-height: 1; clip-path: none; }
+.touch .lc-note { position: absolute; right: calc(var(--u) * 0.8); bottom: calc(100% + var(--u) * 0.6); margin: 0; padding: 0.1em 0.7em; background: var(--ink); }
+.touch .lc-close { display: block; position: absolute; right: calc(var(--u) * 0.4); top: calc(var(--u) * 0.35); width: calc(var(--u) * 2.2); height: calc(var(--u) * 2.2); padding: calc(var(--u) * 0.5); border: calc(var(--u) * 0.25) solid var(--ink); border-radius: 50%; background: var(--red); color: var(--paper); }
+.touch .lc-close::after { content: ""; position: absolute; inset: calc(var(--u) * -0.3) calc(var(--u) * -0.4) calc(var(--u) * -1.2) calc(var(--u) * -1.4); }
+.touch .lc-close svg { display: block; width: 100%; height: 100%; }
+.touch .loot-card.carrying .lc-body { grid-template-columns: 1fr; }
+.touch .loot-card.carrying .lc-close { display: none; }
+.touch .lc-pick { margin: 0.3em 0 0; line-height: 1.2; }
+.touch .carrying .slot > .card, .touch.carrying .slot > .card { animation: ask 0.55s ease-in-out infinite alternate; }
 .touch .drag { width: calc(var(--u) * 6.5); margin: calc(var(--u) * -10) 0 0 calc(var(--u) * -3.2); } /* above the finger */
+.touch .drag.home { margin-top: calc(var(--u) * -12); } /* clear of the hand, which must stay readable */
 .touch .offers { justify-content: safe center; overflow-y: auto; }
 .touch .offers, .touch .offers * { touch-action: pan-y; }
 @media (orientation: portrait) {
   .touch .turn-phone { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; padding: 10vw; background: var(--ink); color: var(--yellow); font: 400 9vw/1.1 var(--display); text-align: center; pointer-events: auto; }
 }
+.touch .down-note .btn { margin-top: calc(var(--u) * 12); } /* under the player, not over them */

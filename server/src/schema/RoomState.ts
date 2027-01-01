@@ -5,7 +5,7 @@
  * Colyseus automatically detects changes to @type fields and
  * sends only the changed values to clients (bandwidth optimization).
  */
-import { Schema, type, MapSchema } from "@colyseus/schema";
+import { Schema, type, ArraySchema, MapSchema } from "@colyseus/schema";
 import { Player } from "./Player";
 import { Enemy } from "./Enemy";
 import { Projectile } from "./Projectile";
@@ -13,7 +13,9 @@ import { SkillCast } from "./SkillCast";
 import { Slam } from "./Slam";
 import { Vortex } from "./Vortex";
 import { GroundCard } from "./GroundCard";
+import { Chest } from "./Chest";
 import { ShockCast } from "./ShockCast";
+import { ServoSwarm } from "./ServoSwarm";
 import { MapStat } from "./MapStat";
 
 export class RoomState extends Schema {
@@ -24,8 +26,13 @@ export class RoomState extends Schema {
   @type({ map: Slam }) slams = new MapSchema<Slam>();
   @type({ map: ShockCast }) shockCasts = new MapSchema<ShockCast>();
   @type({ map: Vortex }) vortexes = new MapSchema<Vortex>();
+  /** Servo lasers at work, by the id of their caster. */
+  @type({ map: ServoSwarm }) servos = new MapSchema<ServoSwarm>();
   /** Cards dropped onto the map ground (loot-ready). */
   @type({ map: GroundCard }) groundCards = new MapSchema<GroundCard>();
+  @type({ map: Chest }) chests = new MapSchema<Chest>();
+  /** Enemy zones that have spawned. In the others enemies still wait: the minimap points at them. */
+  @type(["number"]) zonesDone = new ArraySchema<number>();
   /**
    * The map this room is currently running ("map1" | "map2" | ...).
    * One room = one game session; maps swap INSIDE the room (no room

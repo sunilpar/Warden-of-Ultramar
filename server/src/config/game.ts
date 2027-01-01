@@ -32,7 +32,7 @@ export const GAME_CONFIG = {
 
   /** Player settings */
   PLAYER: {
-    SPEED: 120, // pixels per second
+    SPEED: 165, // pixels per second
     COLLISION_RADIUS: 10,
   },
 
@@ -47,6 +47,12 @@ export const GAME_CONFIG = {
      * don't fire every frame.
      */
     SKILL_ATTEMPT_CHANCE: 0.1,
+    /** Enemies a spawn zone raises for each player in the run. */
+    PER_ZONE: 2,
+    /** Health and shield added for each player after the first (0.3 = +30%). */
+    HEALTH_PER_EXTRA_PLAYER: 0.3,
+    /** Most enemies alive at once, however large the party. Zones wait their turn. */
+    MAX_ALIVE: 120,
   },
 
   /** Elite enemy settings (one elite per map; killing it unlocks the exit). */

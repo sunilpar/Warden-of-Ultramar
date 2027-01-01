@@ -1,19 +1,20 @@
 import * as THREE from "three";
 import { ball, box, cap, cone, cyl, horn, lathe, mat, node, plate, put, ring, shell, tube } from "./kit.js";
 import { bareClaw, marine } from "./marine.js";
+import { servoSkull } from "./weapons.js";
 
 /*
  * What stands in the middle of each card, built large and with real detail.
  * Origin = middle of the card, +Z toward the viewer, 1 unit = 200 pixels of the 512 x 800 painting.
  */
-const gold = () => mat("#f0ae38", "#c98524", { id: 60, gloss: 2 });
-const steel = () => mat("#7f8ca8", "#6b7893", { id: 61, gloss: 2 });
-const gunmetal = () => mat("#4b4a5a", "#3a3947", { id: 62, gloss: 1 });
-const black = () => mat("#2b2a36", "#201f2a", { id: 63 });
-const blue = () => mat("#2f63e6", "#2450c2", { id: 64, gloss: 1 });
-const bone = () => mat("#f2e8d2", "#d6c6a4", { id: 65, gloss: 1 });
+export const gold = () => mat("#f0ae38", "#c98524", { id: 60, gloss: 2 });
+export const steel = () => mat("#7f8ca8", "#6b7893", { id: 61, gloss: 2 });
+export const gunmetal = () => mat("#4b4a5a", "#3a3947", { id: 62, gloss: 1 });
+export const black = () => mat("#2b2a36", "#201f2a", { id: 63 });
+export const blue = () => mat("#2f63e6", "#2450c2", { id: 64, gloss: 1 });
+export const bone = () => mat("#f2e8d2", "#d6c6a4", { id: 65, gloss: 1 });
 
-const eagle = (parent, p, k, m, r = [0, 0, 0]) => {
+export const eagle = (parent, p, k, m, r = [0, 0, 0]) => {
   const g = node(parent, p, r);
   g.scale.setScalar(k);
   for (const s of [-1, 1]) {
@@ -25,7 +26,7 @@ const eagle = (parent, p, k, m, r = [0, 0, 0]) => {
   put(g, ball(0.15, 0.32, 0.11), m, [0, 0.02, 0.05]);
   return g;
 };
-const skull = (parent, p, k, r = [0, 0, 0]) => {
+export const skull = (parent, p, k, r = [0, 0, 0]) => {
   const g = node(parent, p, r);
   const [B, D] = [bone(), black()];
   g.scale.setScalar(k);
@@ -36,7 +37,7 @@ const skull = (parent, p, k, r = [0, 0, 0]) => {
   for (let i = -2; i <= 2; i++) put(g, box(0.05, 0.085, 0.05, 0.012), B, [i * 0.06, -0.3, 0.2]);
   return g;
 };
-const seal = (parent, p, k, r = [0, 0, 0]) => {
+export const seal = (parent, p, k, r = [0, 0, 0]) => {
   const g = node(parent, p, r);
   g.scale.setScalar(k);
   const paper = mat("#f0dfb2", "#d5bd86", { id: 70 });
@@ -48,7 +49,7 @@ const seal = (parent, p, k, r = [0, 0, 0]) => {
 };
 
 /** The bolt rifle, muzzle along +X. */
-function rifle(hot) {
+export function rifle(hot) {
   const g = node(null);
   const [G, D, S, A] = [gunmetal(), black(), steel(), gold()];
   const red = mat("#c42a24", "#951a1c", { id: 66, gloss: 1 });
@@ -90,7 +91,7 @@ function rifle(hot) {
   return g;
 }
 
-function shieldModel(charged) {
+export function shieldModel(charged) {
   const g = node(null);
   const [A, B, S, W] = [gold(), blue(), steel(), bone()];
   const glow = mat("#8df0ff", "#e8fdff", { id: 72, emit: 1 });
@@ -116,7 +117,7 @@ function shieldModel(charged) {
 }
 
 /** Thunder hammer, head up. */
-function hammerModel(charged) {
+export function hammerModel(charged) {
   const g = node(null);
   const [A, S, D, B] = [gold(), steel(), black(), blue()];
   const wrap = mat("#7d4a2e", "#56311f", { id: 73, pattern: 1, freq: 11 });
@@ -192,6 +193,31 @@ function rocks(seed, n, R, r0, r1, y = 0) {
   return g;
 }
 
+/** A power sword as the Ultramarines carry it, point up. */
+function swordModel(charged) {
+  const g = node(null);
+  const [A, S, R, B] = [gold(), steel(), mat("#b3202a", "#7c1220", { id: 82, gloss: 1 }), blue()];
+  const core = mat(charged ? "#58b6ff" : "#3f8ff2", charged ? "#d8f6ff" : "#2468d8", { id: 83, emit: charged ? 1 : 0, gloss: 2 });
+  const glow = mat("#86e6ff", "#f0fdff", { id: 84, emit: 1 });
+  const outline = (w, tip) => [[-w * 0.9, 0], [-w, 0.3], [-w * 0.92, tip - 0.42], [0, tip], [w * 0.92, tip - 0.42], [w, 0.3], [w * 0.9, 0]];
+  put(g, plate(outline(0.27, 2.62), 0.04, 0.015), glow);
+  put(g, plate(outline(0.2, 2.44), 0.12, 0.03), core);
+  put(g, plate([[-0.05, 0.1], [0.05, 0.1], [0.035, 1.8], [0, 1.96], [-0.035, 1.8]], 0.18, 0.01), S);
+  for (let i = 0; i < 6; i++) put(g, box(0.05, 0.1, 0.2, 0.012), glow, [0, 0.42 + i * 0.22, 0], [0, 0, 0.785]);
+  // Eagle for a guard
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 5; i++) put(g, plate([[0, -0.07], [s * (0.72 - i * 0.1), -0.05], [s * (0.92 - i * 0.12), 0.09], [s * (0.64 - i * 0.1), 0.07], [0, 0.07]], 0.22 - i * 0.02, 0.018), A, [s * 0.06, 0.04 - i * 0.11, 0], [0, 0, s * (0.3 - i * 0.16)]);
+    put(g, ball(0.085, 0.1, 0.1), A, [s * 0.11, 0.2, 0.12]); put(g, cone(0.04, 0.13, 8), A, [s * 0.21, 0.19, 0.14], [0, 0, s * -1.6]);
+  }
+  put(g, ball(0.15, 0.25, 0.17), A, [0, -0.1, 0.06]);
+  put(g, ball(0.085, 0.1, 0.06), R, [0, -0.08, 0.21]);
+  put(g, cyl(0.095, 0.105, 0.86, 18), R, [0, -0.76, 0]);
+  for (let i = 0; i < 6; i++) put(g, ring(0.104, 0.022), A, [0, -0.44 - i * 0.13, 0], [Math.PI / 2, 0.18, 0]);
+  put(g, ball(0.19, 0.17, 0.19), A, [0, -1.28, 0]); put(g, ball(0.1, 0.1, 0.07), B, [0, -1.28, 0.15]); put(g, cone(0.08, 0.18, 8), A, [0, -1.5, 0], [Math.PI, 0, 0]);
+  skull(g, [0, -0.36, 0.2], 0.3); seal(g, [0.2, -0.5, 0.14], 0.62, [0, 0, 0.2]);
+  return g;
+}
+
 /** name -> (tier 0 or 1) -> { root, view } */
 const flat = (lit, more = {}) => ({ w: 512, h: 800, ppu: 200, pitch: 0, base: 0.5, line: 2.4, blot: 0.06, ...more, lit: { reach: 3.4, mid: [0, 0, 0], ...lit } });
 const turn = (g, r, p = [0, 0, 0], k = 1) => { const o = node(null, p, r); o.scale.setScalar(k); o.add(g); const root = node(null); root.add(o); return root; };
@@ -211,6 +237,20 @@ export const SUBJECTS = {
     for (const s of [-1, 1]) put(g, tube([[s * 0.16, 0.85, 0.12], [s * 0.2, 0.45, 0.14], [s * 0.12, 0.05, 0.12]], 0.03), flesh);
     bareClaw(low, end);
     return { root: turn(g, [0.1, Math.PI + 0.25, 0.62], [0.5, 0.62, 0], 2.05), view: flat({ rim: "#ff5a4a", rimDir: [1, 0.3], shade: "#4a2a66", lamps: [[-1.1, -0.9, 1, 2.6, t ? "#ff2a3a" : "#ff7a5a", 1.3]] }) };
+  },
+  sword: (t) => ({ root: turn(swordModel(t), [0.1, -0.34, -0.5], [-0.42, -0.5, 0], 1.0), view: flat({ rim: "#8fe6ff", rimDir: [0.8, 0.7], shade: "#2f3a86", lamps: [[0.4, 1.1, 1, 2.6, "#4cc8ff", t ? 1.6 : 0.8]] }) }),
+  bash: (t) => {
+    const m = marine();
+    m.anims.bash[1](0.42);
+    return { root: turn(m.root, [0.04, -0.52, 0.06], [0.02, -1.26, 0], 1.3), view: flat({ mid: [0, 0, 0], rim: t ? "#ffc060" : "#7fe0ff", rimDir: [-1, 0.2], shade: "#35408c", lamps: [[-1.3, 0.2, 0.9, 2.4, t ? "#ffb040" : "#8fe2ff", t ? 2 : 1.2]] }, { line: 2 }) };
+  },
+  servo: (t) => {
+    const g = node(null);
+    const one = (p, r, k, at) => { const o = node(g, p, r); o.scale.setScalar(k); servoSkull(o)(at); };
+    one([0.1, 0.28, 0.5], [0.1, -0.62, 0.04], 1.75, 0.2);
+    one([-0.62, 1.18, -0.3], [0.2, -0.3, -0.1], 0.95, 0.5); one([0.78, 1.28, -0.4], [0.25, -0.75, 0.1], 0.88, 0.8);
+    if (t) { one([-0.86, 0.3, -0.6], [0.1, 0.1, 0.1], 0.72, 0.1); one([0.94, 0.42, -0.6], [0.1, -0.9, -0.1], 0.7, 0.6); }
+    return { root: g, view: flat({ rim: "#ff8a5a", rimDir: [0.5, -0.9], shade: "#43306e", lamps: [[-0.5, -1.3, 1.1, 2.6, "#ff5a3a", t ? 1.7 : 1.1]] }) };
   },
   dash: (t) => {
     const m = marine();

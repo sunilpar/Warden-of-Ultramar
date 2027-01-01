@@ -2,14 +2,15 @@ import * as THREE from "three";
 import tiles1 from "@assets/maps/map1/map_tileset_128.png";
 import { LAYERED_MAP } from "@client/maps/layeredMapData";
 import { LAYERED_MAP_2 } from "@client/maps/layeredMap2Data";
-import { LOBBY_MAP_DATA } from "@client/maps/lobbyMapData";
 import tileset1 from "@client/maps/64Maps/BLtileshet1.json";
 import breach from "@client/maps/volcano/breach.json";
 import cinder from "@client/maps/volcano/cinder.json";
+import hall from "@client/maps/volcano/hall.json";
 import sump from "@client/maps/volcano/sump.json";
 import type { CircleGrid } from "@client/maps/movement";
 import { PHONE } from "../device";
 import { COMMON, LAYER, shared } from "./glsl";
+import { HallView, type HallJson } from "./hall";
 import { LandView, landData, type LandJson } from "./land";
 import { InkSprite } from "./sprite";
 
@@ -42,6 +43,8 @@ export interface GameMap {
   readonly group: THREE.Group;
   readonly lights: PropLight[];
   readonly embers?: { x: number; y: number; green?: boolean }[];
+  /** How often one rises. */
+  readonly emberRate?: number;
   readonly counts: { props: number; lights: number };
   update(view: { x: number; y: number; w: number; h: number }, actors: { x: number; feetY: number }[], dt: number): void;
   compile?(renderer: THREE.WebGLRenderer): Promise<void>;
@@ -57,13 +60,14 @@ interface MapArt {
   tiles?: { data: MapData; url: string; ground: number };
   /** Painted maps. */
   land?: LandJson;
+  hall?: HallJson;
   /** Colour grade for shadows and lights. */
   cool: number;
   warm: number;
 }
 
 export const MAPS: Record<MapId, MapArt> = {
-  lobby: tiled("Lobby", LOBBY_MAP_DATA, "/ink/tiles_lobby.webp", 0.95, 0x2b2a5c, 0xffe2b0),
+  lobby: { name: hall.name, data: landData(hall), hall, cool: 0x2b2a5c, warm: 0xffe2b0 },
   map1: tiled("Map 1", LAYERED_MAP, tiles1, 0.86, 0x27305a, 0xffe6bd),
   map2: tiled("Map 2", LAYERED_MAP_2, "/ink/tiles_map2.webp", 1.0, 0x2e2450, 0xffdcb4),
   cinder: painted(cinder, 0x33204a, 0xffdfb8),
@@ -80,9 +84,9 @@ function painted(land: LandJson, cool: number, warm: number): MapArt {
 const maps = new Map<MapId, Promise<GameMap>>();
 /** Maps are built once and kept, so going back and forth between them costs nothing. */
 export function loadMap(id: MapId): Promise<GameMap> {
-  const { data, land } = MAPS[id];
+  const { data, land, hall } = MAPS[id];
   let m = maps.get(id);
-  if (!m) maps.set(id, (m = land ? LandView.load(id, land, data) : MapView.load(id)));
+  if (!m) maps.set(id, (m = hall ? HallView.load(id, hall, data) : land ? LandView.load(id, land, data) : MapView.load(id)));
   return m;
 }
 

@@ -188,7 +188,7 @@ precision highp float;
 uniform sampler2D t0, t1, t2; uniform vec2 uRes, uOff; uniform float uPx, uLine, uUnit, uFlat, uPlane;
 // Painted light, only with view.lit
 uniform float uLit; uniform vec3 uKey, uSun, uShade, uRim, uCam, uUp, uBack; uniform vec2 uRimDir, uHalf; uniform sampler2D uShadow; uniform mat4 uSunView;
-uniform vec4 uLampAt[6]; uniform vec3 uLampColor[6];
+uniform vec4 uLampAt[24]; uniform vec3 uLampColor[24]; uniform float uBias, uWob;
 in vec2 vUv; layout(location = 0) out vec4 o0; layout(location = 1) out vec4 o1;
 ${noiseGlsl}
 const vec3 INK = vec3(0.078, 0.059, 0.11);
@@ -246,11 +246,11 @@ void main() {
     vec3 N = normalize(vec3(n.x, 0.0, 0.0) + uUp * n.y + uBack * n.z);
     vec2 s = (vUv * 2.0 - 1.0) * uHalf;
     vec3 P = uCam + vec3(s.x, 0.0, 0.0) + uUp * s.y - uBack * d.x;
-    float wob = (n3(vec3(p / (uPx * 14.0), 9.0)) - 0.5) * 0.16;
+    float wob = (n3(vec3(p / (uPx * 14.0), 9.0)) - 0.5) * 0.16 * uWob;
     vec4 sp = uSunView * vec4(P + N * 0.02, 1.0);
     vec3 sq = sp.xyz * 0.5 + 0.5;
     float seen = 0.0;
-    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) seen += step(sq.z - 0.0035, texture(uShadow, sq.xy + vec2(x, y) * 0.0011).r);
+    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) seen += step(sq.z - uBias, texture(uShadow, sq.xy + vec2(x, y) * 0.0011).r);
     seen = smoothstep(0.35, 0.65, seen / 9.0 + wob * 0.5);
     float k = dot(N, uKey) * seen + wob;
     float shade = 1.0 - smoothstep(0.02, 0.10, k), top = smoothstep(0.62, 0.72, k);
@@ -270,7 +270,7 @@ void main() {
     lc = mix(lc, lc * 1.3 + 0.1, hi * smoothstep(0.25, 0.5, worn) * 0.6);
     float edge = pow(1.0 - clamp(n.z, 0.0, 1.0), 1.6) * smoothstep(0.15, 0.6, dot(normalize(n.xy + 1e-4), uRimDir));
     lc += uRim * smoothstep(0.24, 0.34, edge) * (0.35 + 0.65 * step(0.5, d.z));
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 24; i++) {
       vec3 to = uLampAt[i].xyz - P; float far = length(to); if (uLampAt[i].w <= 0.0) continue;
       float fall = max(0.0, 1.0 - far / uLampAt[i].w); fall *= fall;
       float hit = fall * (0.18 + 0.82 * max(0.0, dot(N, to / far)));
@@ -304,7 +304,7 @@ const depthOnly = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, side: THR
 let sunTarget;
 /**
  * view.lit = { key: toward the light, sun, shade, rim: colours, rimDir: [x, y] on screen, reach: radius of
- * what casts shadows, mid: its middle, lamps: [[x, y, z, radius, colour, power], ...] }
+ * what casts shadows, mid: its middle, bias: shadow offset, wob: how uneven the edges of light are, lamps (up to 24): [[x, y, z, radius, colour, power], ...] }
  */
 function light(scene, lit, u, cam, back, up, hw, hh) {
   u.uLit.value = lit ? 1 : 0;
@@ -331,7 +331,49 @@ function light(scene, lit, u, cam, back, up, hw, hh) {
   u.uSunView.value.multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse);
   u.uKey.value.copy(K); u.uSun.value.copy(col(sun)); u.uShade.value.copy(col(shade)); u.uRim.value.copy(col(rim)); u.uRimDir.value.set(...rimDir).normalize();
   u.uCam.value.copy(cam.position); u.uUp.value.copy(up); u.uBack.value.copy(back); u.uHalf.value.set(hw, hh);
-  for (let i = 0; i < 6; i++) { const l = lamps[i]; u.uLampAt.value[i].set(...(l ? l.slice(0, 4) : [0, 0, 0, 0])); if (l) u.uLampColor.value[i].copy(col(l[4], l[5] ?? 1)); }
+  u.uBias.value = lit.bias ?? 0.0035;
+  u.uWob.value = lit.wob ?? 1;
+  for (let i = 0; i < 24; i++) { const l = lamps[i]; u.uLampAt.value[i].set(...(l ? l.slice(0, 4) : [0, 0, 0, 0])); if (l) u.uLampColor.value[i].copy(col(l[4], l[5] ?? 1)); }
+}
+
+function aim(cam, { w, h, ppu, pitch, base, off, deep }) {
+  const [hw, hh] = [w / ppu / 2, h / ppu / 2];
+  Object.assign(cam, { left: -hw, right: hw, top: hh, bottom: -hh, near: 0.1, far: deep * 3 });
+  cam.updateProjectionMatrix();
+  // Aim so the ground point (0,0,0) lands `base` of the height above the bottom edge
+  const up = new THREE.Vector3(0, Math.cos(pitch), -Math.sin(pitch));
+  const back = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch));
+  cam.position.copy(up).multiplyScalar(hh - base * 2 * hh).addScaledVector(back, deep).addScaledVector(up, -off[1] / ppu);
+  cam.position.x += off[0] / ppu;
+  cam.up.set(0, 1, 0);
+  cam.lookAt(cam.position.clone().sub(back));
+  return { hw, hh, up, back };
+}
+
+/** Which of `groups` is in front at each pixel of the same view: 1 for the first, 0 for none. Top row first. */
+export function cover(root, groups, view) {
+  const { w, h, ppu, pitch = 0.48, base = 0.1, off = [0, 0], deep = 20 } = view;
+  const cam = new THREE.OrthographicCamera();
+  aim(cam, { w, h, ppu, pitch, base, off, deep });
+  const flat = (n) => new THREE.MeshBasicMaterial({ color: new THREE.Color(n / 255, 0, 0), side: THREE.DoubleSide });
+  const kept = [];
+  const paint = (g, m) => g.traverse((o) => { if (o.isMesh) { kept.push([o, o.material]); o.material = m; } });
+  paint(root, flat(0));
+  groups.forEach((g, i) => paint(g, flat(i + 1)));
+  const scene = new THREE.Scene();
+  scene.add(root);
+  const target = new THREE.WebGLRenderTarget(w, h);
+  renderer.setRenderTarget(target);
+  renderer.setClearColor(0, 0);
+  renderer.clear();
+  renderer.render(scene, cam);
+  const px = new Uint8Array(w * h * 4);
+  renderer.readRenderTargetPixels(target, 0, 0, w, h, px);
+  for (const [o, m] of kept.reverse()) o.material = m;
+  target.dispose();
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[(h - 1 - y) * w + x] = px[(y * w + x) * 4];
+  return out;
 }
 
 /**
@@ -351,16 +393,7 @@ export function shoot(root, view) {
   const key = `${w}x${h}`;
   const st = (shoot.cache ??= {})[key] ??= makeTargets(w, h);
   const cam = st.cam;
-  const [hw, hh] = [w / ppu / 2, h / ppu / 2];
-  Object.assign(cam, { left: -hw, right: hw, top: hh, bottom: -hh, near: 0.1, far: deep * 3 });
-  cam.updateProjectionMatrix();
-  // Aim so the ground point (0,0,0) lands `base` of the height above the bottom edge
-  const up = new THREE.Vector3(0, Math.cos(pitch), -Math.sin(pitch));
-  const back = new THREE.Vector3(0, Math.sin(pitch), Math.cos(pitch));
-  cam.position.copy(up).multiplyScalar(hh - base * 2 * hh).addScaledVector(back, deep).addScaledVector(up, -off[1] / ppu);
-  cam.position.x += off[0] / ppu;
-  cam.up.set(0, 1, 0);
-  cam.lookAt(cam.position.clone().sub(back));
+  const { hw, hh, up, back } = aim(cam, { w, h, ppu, pitch, base, off, deep });
   const scene = st.scene;
   scene.clear();
   scene.add(root);
@@ -405,9 +438,9 @@ function makeTargets(w, h) {
   const res = { value: new THREE.Vector2(W, H) };
   const base = { glslVersion: THREE.GLSL3, vertexShader, depthTest: false, depthWrite: false, blending: THREE.NoBlending };
   const ink = new THREE.ShaderMaterial({ ...base, fragmentShader: inkFrag, uniforms: { t0: { value: g.textures[0] }, t1: { value: g.textures[1] }, t2: { value: g.textures[2] }, uRes: res, uPx: { value: SS }, uLine: { value: 1.5 }, uUnit: { value: 100 }, uFlat: { value: 1 }, uPlane: { value: 0 }, uOff: { value: new THREE.Vector2() },
-    uLit: { value: 0 }, uShadow: { value: null }, uSunView: { value: new THREE.Matrix4() }, uRimDir: { value: new THREE.Vector2() }, uHalf: { value: new THREE.Vector2() },
+    uLit: { value: 0 }, uBias: { value: 0.0035 }, uWob: { value: 1 }, uShadow: { value: null }, uSunView: { value: new THREE.Matrix4() }, uRimDir: { value: new THREE.Vector2() }, uHalf: { value: new THREE.Vector2() },
     ...Object.fromEntries(["uKey", "uSun", "uShade", "uRim", "uCam", "uUp", "uBack"].map((k) => [k, { value: new THREE.Vector3() }])),
-    uLampAt: { value: Array.from({ length: 6 }, () => new THREE.Vector4()) }, uLampColor: { value: Array.from({ length: 6 }, () => new THREE.Vector3()) } } });
+    uLampAt: { value: Array.from({ length: 24 }, () => new THREE.Vector4()) }, uLampColor: { value: Array.from({ length: 24 }, () => new THREE.Vector3()) } } });
   const down = new THREE.ShaderMaterial({ ...base, fragmentShader: downFrag, uniforms: { t0: { value: i.textures[0] }, t1: { value: i.textures[1] }, uRes: res, uSS: { value: SS }, uWhich: { value: 0 } } });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), ink);
   quad.frustumCulled = false;

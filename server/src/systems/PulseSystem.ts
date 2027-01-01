@@ -77,14 +77,14 @@ export class PulseSystem {
     cardRadiusMult: number = 1,
     cardDamageMult: number = 1,
   ): boolean {
-    const damage = pulseDamage(skillLevel) * cardDamageMult;
+    const damage = pulseDamage(skillLevel, "enemy") * cardDamageMult;
     const radius = pulseRadius(skillLevel) * cardRadiusMult;
     const shockChance = pulseShockChance(skillLevel);
     const now = Date.now();
 
     // Damage all players in radius
     this.state.players.forEach((p) => {
-      if (p.isDead) return;
+      if (!p.isTarget) return;
       const dist = Math.hypot(p.x - enemy.x, p.y - enemy.y);
       if (dist <= radius) {
         const { damage: finalDamage, isCrit } = applyCrit(

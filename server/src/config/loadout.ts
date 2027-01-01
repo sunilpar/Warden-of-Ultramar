@@ -5,7 +5,7 @@
 import type { SkillId } from "./skillDefs";
 
 /** Every skill that can be picked. Shield is missing: it has no cast, and at level 1 it adds nothing. */
-export const LOADOUT_SKILLS: readonly SkillId[] = ["bolter", "claw", "shock", "slam", "pulse", "vortex", "dash", "heal"];
+export const LOADOUT_SKILLS: readonly SkillId[] = ["bolter", "claw", "sword", "bash", "servo", "shock", "slam", "pulse", "vortex", "dash", "heal"];
 
 /** Handed out when nothing (valid) was picked, in slot order. */
 export const DEFAULT_LOADOUT: readonly SkillId[] = ["shock", "pulse", "dash", "heal", "vortex"];

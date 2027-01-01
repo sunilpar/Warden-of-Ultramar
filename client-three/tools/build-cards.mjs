@@ -5,8 +5,8 @@
  *
  * The file has one frame per picture and a tag per skill: frame 1 is the base card, frame 2 the
  * upgraded one. Layers from back to front: backdrop, behind, subject, front. The last nine frames
- * (tag "rarity") are the metal borders. Packing gives public/ink/cards.webp, 9 columns x 4 rows:
- * card backs, borders, base cards, upgraded cards. That is the layout of client/src/config/skillDefs.ts.
+ * (tag "rarity") are the metal borders. Packing gives public/ink/cards.webp, 9 columns x 5 rows:
+ * card backs, borders, base cards, upgraded cards, the three newest. The first four rows follow client/src/config/skillDefs.ts.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import sharp from "sharp";
@@ -17,6 +17,8 @@ const at = (p) => new URL(p, import.meta.url).pathname.replace(/^\/(\w:)/, "$1")
 const SRC = at("../art-src/cards.aseprite");
 const BACKS = at("../../client/public/assets/cards/cardSpritesheet128_200.png");
 const SKILLS = ["bolter", "shield", "dash", "pulse", "vortex", "claw", "slam", "shock", "heal"]; // column order
+// Added later. Their cards share the fifth row: base in columns 1 to 3, upgraded in 4 to 6
+const MORE = ["sword", "bash", "servo"];
 const LAYERS = ["backdrop", "behind", "subject", "front", "border"];
 const [DW, DH] = [512, 800]; // drawn
 const [AW, AH] = [384, 600]; // kept in the .aseprite
@@ -27,7 +29,7 @@ if (!process.argv.includes("--pack")) {
   const cel = async (layer, b64) => ({ layer, x: 0, y: 0, w: AW, h: AH, px: await sharp(Buffer.from(b64, "base64"), { raw: { width: DW, height: DH, channels: 4 } }).resize(AW, AH).raw().toBuffer() });
   try {
     const [frames, tags] = [[], []];
-    for (const name of SKILLS) {
+    for (const name of [...SKILLS, ...MORE]) {
       tags.push({ name, from: frames.length, to: frames.length + 1 });
       for (const tier of [0, 1]) {
         const art = await studio.call("card", name, tier);
@@ -64,5 +66,7 @@ for (let i = 0; i < 9; i++) {
   cells.push({ input: await flat(tag.rarity + i), left: i * W, top: H });
   for (const tier of [0, 1]) cells.push({ input: await flat(tag[SKILLS[i]] + tier, mask), left: i * W, top: (2 + tier) * H });
 }
-await sharp({ create: { width: 9 * W, height: 4 * H, channels: 4, background: "#0000" } }).composite(cells).webp({ quality: 93, alphaQuality: 100, smartSubsample: true, effort: 5 }).toFile(at("../public/ink/cards.webp"));
+MORE.forEach((name, i) => [0, 1].forEach((tier) => cells.push({ name, tier, left: (i + tier * MORE.length) * W, top: 4 * H })));
+for (const c of cells) if (c.name) c.input = await flat(tag[c.name] + c.tier, mask);
+await sharp({ create: { width: 9 * W, height: 5 * H, channels: 4, background: "#0000" } }).composite(cells).webp({ quality: 93, alphaQuality: 100, smartSubsample: true, effort: 5 }).toFile(at("../public/ink/cards.webp"));
 console.log("cards: done");

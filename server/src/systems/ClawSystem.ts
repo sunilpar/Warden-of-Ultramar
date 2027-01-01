@@ -76,6 +76,7 @@ export class ClawSystem {
       attack,
       skillLevel,
       damageMultiplier,
+      faction,
     );
     const bleed = clawInflictsBleed(skillLevel);
 
@@ -94,7 +95,7 @@ export class ClawSystem {
     } else {
       // Enemy claw: hits players + other enemies (never caster).
       this.state.players.forEach((player, id) => {
-        if (id === ownerId || player.isDead) return;
+        if (id === ownerId || !player.isTarget) return;
         if (this.inCone(x, y, angle, halfAngle, range, player.x, player.y, Math.max(player.hitboxW, player.hitboxH))) {
           const c2 = applyCrit(damage, critRate, critDamage);
           player.takeDamage(c2.damage, "claw", undefined, c2.isCrit);

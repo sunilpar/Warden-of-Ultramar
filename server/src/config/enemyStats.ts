@@ -36,7 +36,10 @@ export type SkillId =
   | "claw"
   | "slam"
   | "shock"
-  | "heal";
+  | "heal"
+  | "sword"
+  | "bash"
+  | "servo";
 
 /** Enemy type identifier. */
 export type EnemyTypeId =
@@ -80,6 +83,8 @@ export interface EnemyBaseConfig {
    * level 5-9 => [slam, claw]. Index 0 is the primary skill.
    */
   potentialSkills: SkillId[];
+  /** How many of them it knows at level 1. Default 1. */
+  startSkills?: number;
   /**
    * Aggro radius in px: the enemy only hunts a player when one is within
    * this distance. Outside it, the enemy wanders randomly. Default 500.
@@ -107,7 +112,7 @@ export const ENEMY_STATS: Record<EnemyTypeId, EnemyTypeConfig> = {
     title: "Tyranid",
     description:
       "A relentless xenos beast that closes the distance and tears its prey apart with melee claws.",
-    maxHealth: 200,
+    maxHealth: 240,
     moveSpeed: 60, // 1px per tick
     attack: 20,
     defence: 0.01, // 10% damage reduction
@@ -131,7 +136,7 @@ export const ENEMY_STATS: Record<EnemyTypeId, EnemyTypeConfig> = {
     title: "Orck",
     description:
       "A hulking greenskin brute. Slower but tougher than a tyranid, with a larger frame.",
-    maxHealth: 500,
+    maxHealth: 600,
     moveSpeed: 45, // slower than tyranid
     attack: 50,
     defence: 0.01,
@@ -157,9 +162,9 @@ export const ENEMY_STATS: Record<EnemyTypeId, EnemyTypeConfig> = {
     description:
       "A ranged Tau warrior. Keeps its distance and fires heavy bolter rounds; high damage, low health.",
     // 100 less base health than tyranid (200 - 100).
-    maxHealth: 100,
+    maxHealth: 120,
     moveSpeed: 50,
-    attack: 200,
+    attack: 130,
     defence: 0.01,
     critRate: 0.3, // 30% base crit
     critDamage: 2.0, // 200% crit damage
@@ -184,7 +189,7 @@ export const ENEMY_STATS: Record<EnemyTypeId, EnemyTypeConfig> = {
     title: "Mechanicus",
     description:
       "A cyborg adept of the Machine God. Buffs itself, shocks its foes, and repairs its allies; moderate health and damage.",
-    maxHealth: 300,
+    maxHealth: 360,
     moveSpeed: 30,
     attack: 150,
     defence: 0.01,
@@ -212,7 +217,7 @@ export const ENEMY_STATS: Record<EnemyTypeId, EnemyTypeConfig> = {
     description:
       "A warp-touched sorcerer. Drags prey in with vortexes, knits wounds with dark healing, and detonates pulse blasts up close.",
     // Same HP pool as tyranid (200) but +100 base shield.
-    maxHealth: 200,
+    maxHealth: 240,
     moveSpeed: 60, // same as tyranid; +30% surge within 200px (EnemySystem)
     attack: 20,
     defence: 0.01,
@@ -237,8 +242,8 @@ export const ENEMY_STATS: Record<EnemyTypeId, EnemyTypeConfig> = {
     id: "chaos",
     title: "Chaos Marine",
     description:
-      "A traitor in spiked black plate. Charges in with a chainaxe, and learns to split the ground with it.",
-    maxHealth: 350,
+      "A traitor in spiked black plate. Cuts with a daemon blade and turns shots around with its shield.",
+    maxHealth: 420,
     moveSpeed: 55,
     attack: 30,
     defence: 0.01,
@@ -247,9 +252,10 @@ export const ENEMY_STATS: Record<EnemyTypeId, EnemyTypeConfig> = {
     collisionRadius: 10,
     hitboxW: 15,
     hitboxH: 24,
-    potentialSkills: ["claw", "slam"],
+    potentialSkills: ["sword", "bash", "bolter", "slam", "shock"],
+    startSkills: 3,
     aggroRadius: 500,
-    skillCooldown: { claw: 1.6, slam: 5.0 },
+    skillCooldown: { sword: 2.2, bash: 6.0, bolter: 3.5, slam: 5.0, shock: 6.0 },
     growth: { maxHealth: 110, moveSpeed: 0, attack: 8 },
     xpReward: 250,
   },
@@ -257,8 +263,8 @@ export const ENEMY_STATS: Record<EnemyTypeId, EnemyTypeConfig> = {
     id: "necron",
     title: "Necron Warrior",
     description:
-      "Living metal, woken from the tomb. Advances slowly behind a gauss flayer that never tires.",
-    maxHealth: 180,
+      "Living metal, woken from the tomb. Six constructs circle it and burn whoever comes into their reach.",
+    maxHealth: 216,
     moveSpeed: 35,
     attack: 150,
     defence: 0.01,
@@ -267,9 +273,10 @@ export const ENEMY_STATS: Record<EnemyTypeId, EnemyTypeConfig> = {
     collisionRadius: 10,
     hitboxW: 14,
     hitboxH: 20,
-    potentialSkills: ["bolter", "shock"],
+    potentialSkills: ["bolter", "servo", "pulse"],
+    startSkills: 3,
     aggroRadius: 700,
-    skillCooldown: { bolter: 3.2, shock: 6.0 },
+    skillCooldown: { bolter: 3.2, servo: 14.0, pulse: 8.0 },
     growth: { maxHealth: 70, moveSpeed: 0, attack: 10 },
     xpReward: 220,
   },

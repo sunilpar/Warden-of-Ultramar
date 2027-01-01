@@ -31,7 +31,10 @@ export type SkillId =
   | "claw"
   | "slam"
   | "shock"
-  | "heal";
+  | "heal"
+  | "sword"
+  | "bash"
+  | "servo";
 
 export type CardTier = "base" | "upgraded";
 
@@ -61,6 +64,10 @@ export const SKILL_CARDS: Record<SkillId, SkillCardArt> = {
   slam: { id: "slam", column: 7, title: "Slam", description: "Ground slam AoE knockback." },
   shock: { id: "shock", column: 8, title: "Shock", description: "Chain lightning." },
   heal: { id: "heal", column: 9, title: "Heal", description: "Restore health over time." },
+  // This sheet has no pictures for these: they borrow one. The Three.js client has its own (client-three/src/ui/cards.ts).
+  sword: { id: "sword", column: 6, title: "Sword Slash", description: "A wide cut. Later the arc flies on." },
+  bash: { id: "bash", column: 2, title: "Shield Bash", description: "Hits, throws back, and turns shots around." },
+  servo: { id: "servo", column: 8, title: "Servo Laser", description: "Servo-skulls burn one target together." },
 };
 
 export const CARD_SPRITESHEET_COLUMNS = 9;
