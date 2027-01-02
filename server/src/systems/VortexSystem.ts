@@ -125,6 +125,7 @@ export class VortexSystem {
     }
 
     vortex.pulledEntities.add(entityId);
+    if (entity.charge?.over) return; // on the way over lava nothing turns them aside
 
     // Normalised direction toward centre
     const nx = dx / dist;
@@ -151,7 +152,7 @@ export class VortexSystem {
 
   /** Explosion: deal AoE damage to all entities near the centre. */
   private doExplosion(vortex: Vortex): void {
-    if (vortex.explosionDamage <= 0 || vortex.explosionRadius <= 0) return;
+    if (vortex.friendlyDamage <= 0 || vortex.explosionRadius <= 0) return;
 
     const radius = vortex.explosionRadius;
     const cx = vortex.x;
@@ -205,8 +206,8 @@ export class VortexSystem {
     y: number,
     _angle: number,
     skillLevel: number,
-    _casterAttack: number = 100,
-    _casterDamageMultiplier: number = 1.0,
+    casterAttack: number = 100,
+    casterDamageMultiplier: number = 1.0,
     critRate: number = 0,
     critDamage: number = 1.5,
     cardRadiusMult: number = 1,
@@ -215,7 +216,9 @@ export class VortexSystem {
     const radius = vortexRadius(skillLevel) * cardRadiusMult;
     const pullForce = vortexPullForce(skillLevel);
     const hasExplosion = vortexHasExplosion(skillLevel);
-    const explosionDmg = vortexExplosionDamage(skillLevel, faction) * cardDamageMult;
+    // Grows with a player's attack and bonuses, not with an enemy's
+    const plain = vortexExplosionDamage(skillLevel, faction) * cardDamageMult;
+    const explosionDmg = faction === "player" ? plain * (casterAttack / 100) * casterDamageMultiplier : plain;
     const explosionRad = vortexExplosionRadius(skillLevel) * cardRadiusMult;
     const tier = vortexColorTier(skillLevel);
 
@@ -232,6 +235,7 @@ export class VortexSystem {
     vortex.critDamage = critDamage;
     vortex.hasExplosion = hasExplosion;
     vortex.explosionDamage = explosionDmg;
+    vortex.friendlyDamage = plain;
     vortex.explosionRadius = explosionRad;
 
     // Always activates instantly at the caster's position

@@ -15,10 +15,12 @@
  */
 import type { LayeredMapData } from "../config/mapRegistry";
 import {
-  circleOverlapsSolid,
+  landing,
   moveCircleWithCollision,
   resolveCircleTileCollision,
+  runStep,
   type CircleGrid,
+  type Run,
 } from "./movement";
 
 export class MapSystem {
@@ -103,6 +105,18 @@ export class MapSystem {
     radius: number,
   ): { x: number; y: number } {
     return moveCircleWithCollision(x, y, dx, dy, radius, this.world);
+  }
+
+  /** Where a dash ends that passes over lava, water and rock. null on the older maps, where walls stop it. */
+  leap(x: number, y: number, angle: number, range: number, radius: number): { x: number; y: number } | null {
+    const { sightGrid } = this.data;
+    if (!sightGrid) return null;
+    const d = landing(x, y, angle, range, radius, this.world, sightGrid);
+    return d < 0 ? this.reach(x, y, angle, range, radius) : { x: x + Math.cos(angle) * d, y: y + Math.sin(angle) * d };
+  }
+  /** One step of a player's run behind the shield. */
+  runStep(x: number, y: number, run: Run, step: number, radius: number): { x: number; y: number } {
+    return runStep(x, y, run, step, radius, this.world, this.data.sightGrid);
   }
 
   /** Where somebody ends up who walks `distance` from here that way: always free ground, never behind a wall. */

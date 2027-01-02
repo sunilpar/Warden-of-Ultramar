@@ -93,16 +93,12 @@ export interface HealDef extends SkillDef {
   id: "heal";
   /** Heal as a percentage of max HP, per level (index = level-1). */
   percentTable: number[];
-  /** Level at which heal becomes time-cooldown based. */
-  cooldownUnlockLevel: number;
-  /** Cooldown in seconds, per level (index = level - cooldownUnlockLevel). */
+  /** Cooldown in seconds, per level (index = level-1). */
   cooldownTable: number[];
   /** Level at which heal becomes AoE (heals other players + enemies). */
   aoeUnlockLevel: number;
   /** AoE radius in pixels. Grows with level from aoeUnlockLevel. */
   aoeRadius: (skillLevel: number) => number;
-  /** Kills required to recharge, per level (L1 to cooldownUnlockLevel-1). */
-  killsToRecharge: (skillLevel: number) => number;
 }
 
 export interface PulseDef extends SkillDef {
@@ -320,32 +316,20 @@ const SLAM: SlamDef = {
 
 /**
  * Heal — always percentage of max HP:
- * - L1-5: Self-only. Charged by kills (4/4/3/3/3 kills per use).
- * - L6-10: Cooldown-based. Gains range (AoE) — heals all players AND
- *          enemies in a growing radius.
- *
- * Level table:
- *   L1  30% | 4 kills      L6  45% | 15s cd | AoE  80px
- *   L2  35% | 4 kills      L7  50% | 13s cd | AoE 100px
- *   L3  40% | 3 kills      L8  50% | 11s cd | AoE 120px
- *   L4  45% | 3 kills      L9  55% | 10s cd | AoE 140px
- *   L5  50% | 3 kills      L10 60% | 10s cd | AoE 160px
+ * - L1-5: Self-only.
+ * - L6-10: Gains range (AoE) — heals all players AND enemies in a growing radius.
+ * The cooldown falls from 10 s to 5 s.
  */
 const HEAL: HealDef = {
   id: "heal",
-  cooldown: 7.5,
+  cooldown: 10,
   attackFactor: 0.0,
   percentTable: [0.3, 0.35, 0.4, 0.45, 0.5, 0.45, 0.5, 0.5, 0.55, 0.6],
-  cooldownUnlockLevel: 6,
-  cooldownTable: [7.5, 6.5, 5.5, 5, 5],
+  cooldownTable: [10, 9.5, 9, 8.5, 8, 7.5, 6.5, 5.5, 5, 5],
   aoeUnlockLevel: 6,
   aoeRadius: (lvl: number) => {
     if (lvl < 6) return 0;
     return 80 + (lvl - 6) * 20;
-  },
-  killsToRecharge: (lvl: number) => {
-    // L1-2: 4 kills, L3-5: 3 kills
-    return lvl <= 2 ? 4 : 3;
   },
 };
 
@@ -489,10 +473,10 @@ export const SKILL_DEFS: Record<string, SkillDef> & {
   servo: SERVO,
 };
 
-/** Pulse damage for a given level. */
-export function pulseDamage(skillLevel: number, by: keyof typeof SKILL_POWER = "player"): number {
+/** Pulse damage for a given level. `baseDamage` is for an attack of 100, which players start with. */
+export function pulseDamage(skillLevel: number, by: keyof typeof SKILL_POWER = "player", attack = 100): number {
   const lvl = Math.max(1, skillLevel);
-  return SKILL_POWER[by] * PULSE.baseDamage * (1.0 + PULSE.damagePerLevel * (lvl - 1));
+  return SKILL_POWER[by] * (attack / 100) * PULSE.baseDamage * (1.0 + PULSE.damagePerLevel * (lvl - 1));
 }
 
 /** Pulse radius for a given level. */
@@ -519,10 +503,11 @@ export function pulseShockChance(skillLevel: number): number {
 // ---- Shock helpers ----
 
 /** Shock damage for a given level. +10% at L2,4,6,8,10. */
-export function shockDamage(skillLevel: number, by: keyof typeof SKILL_POWER = "player"): number {
+/** For an attack of 100, which players start with, as for pulse, ice blast and explosion. */
+export function shockDamage(skillLevel: number, by: keyof typeof SKILL_POWER = "player", attack = 100): number {
   const lvl = Math.max(1, skillLevel);
   const increases = Math.floor(lvl / 2); // L2→1, L4→2, L6→3, L8→4, L10→5
-  return SKILL_POWER[by] * SHOCK.baseDamage * (1.0 + SHOCK.damagePerAlternateLevel * increases);
+  return SKILL_POWER[by] * (attack / 100) * SHOCK.baseDamage * (1.0 + SHOCK.damagePerAlternateLevel * increases);
 }
 
 /** Shock cone range for a given level. +30px at L1,3,5,7,9. */
@@ -558,18 +543,9 @@ export function healRadius(skillLevel: number): number {
   return HEAL.aoeRadius(skillLevel);
 }
 
-/** Heal cooldown in seconds for a given level (L6+; 0 for kill-charged L1-5). */
+/** Heal cooldown in seconds for a given level. */
 export function healCooldown(skillLevel: number): number {
-  const lvl = Math.max(1, Math.min(10, skillLevel));
-  if (lvl < HEAL.cooldownUnlockLevel) return 0;
-  return HEAL.cooldownTable[lvl - HEAL.cooldownUnlockLevel] ?? 7.5;
-}
-
-/** Kills needed to recharge heal at a given level (L1-5; 0 for L6+). */
-export function healKillsToRecharge(skillLevel: number): number {
-  const lvl = Math.max(1, Math.min(10, skillLevel));
-  if (lvl >= HEAL.cooldownUnlockLevel) return 0;
-  return HEAL.killsToRecharge(lvl);
+  return HEAL.cooldownTable[Math.max(1, Math.min(10, skillLevel)) - 1];
 }
 
 /** Heal amount in HP for a given level, given max health (percentage-based). */
@@ -731,11 +707,11 @@ export function dashHasIceBlast(skillLevel: number): boolean {
 }
 
 /** Ice blast damage for a given level (0 if not unlocked). */
-export function dashIceBlastDamage(skillLevel: number, by: keyof typeof SKILL_POWER = "player"): number {
+export function dashIceBlastDamage(skillLevel: number, by: keyof typeof SKILL_POWER = "player", attack = 100): number {
   if (skillLevel < DASH.iceBlastUnlockLevel) return 0;
   const levelsAbove = skillLevel - DASH.iceBlastUnlockLevel;
   return (
-    SKILL_POWER[by] * DASH.iceBlastBaseDamage * (1.0 + DASH.iceBlastDamagePerLevel * levelsAbove)
+    SKILL_POWER[by] * (attack / 100) * DASH.iceBlastBaseDamage * (1.0 + DASH.iceBlastDamagePerLevel * levelsAbove)
   );
 }
 
@@ -773,11 +749,12 @@ export function vortexHasExplosion(skillLevel: number): boolean {
 }
 
 /** Explosion damage for a given level (0 if not unlocked). */
-export function vortexExplosionDamage(skillLevel: number, by: keyof typeof SKILL_POWER = "player"): number {
+export function vortexExplosionDamage(skillLevel: number, by: keyof typeof SKILL_POWER = "player", attack = 100): number {
   if (skillLevel < VORTEX.explosionUnlockLevel) return 0;
   const levelsAbove = skillLevel - VORTEX.explosionUnlockLevel;
   return (
     SKILL_POWER[by] *
+    (attack / 100) *
     VORTEX.baseExplosionDamage *
     (1.0 + VORTEX.explosionDamagePerLevel * levelsAbove)
   );

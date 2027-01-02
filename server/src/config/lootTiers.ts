@@ -87,7 +87,7 @@ export const MOD_TIER_RANGES: Record<string, ModTierRanges> = {
     5: { min: 320, max: 450 },
   },
   // Increased area of effect (fraction). Applied as a radius multiplier at
-  // cast time (1 + v). Rolls on slam and heal L6+.
+  // cast time (1 + v).
   inc_aoe: {
     1: { min: 0.01, max: 0.05 },
     2: { min: 0.05, max: 0.10 },
@@ -96,7 +96,7 @@ export const MOD_TIER_RANGES: Record<string, ModTierRanges> = {
     5: { min: 0.30, max: 0.40 },
   },
   // Increased defence (additive damage-reduction fraction). Added on top of
-  // the player's base defence in takeDamage(), capped at 0.95.
+  // the player's own in takeDamage(), up to COMBAT.MAX_DEFENCE.
   inc_defence: {
     1: { min: 0.01, max: 0.03 },
     2: { min: 0.03, max: 0.06 },
@@ -106,16 +106,4 @@ export const MOD_TIER_RANGES: Record<string, ModTierRanges> = {
   },
 };
 
-/** Unique mods are tier-less (fixed effects) — they simply skip ranges. */
-
-/**
- * Roll a uniform value inside the mod's tier range. Returns the tier-1
- * midpoint when the mod has no range table (uniques, unknown ids) so a
- * card always carries a value for every mod id.
- */
-export function rollModValue(modId: string, tier: number): number {
-  const ranges = MOD_TIER_RANGES[modId];
-  if (!ranges) return 1; // unique/unknown: neutral placeholder
-  const r = ranges[tier] ?? ranges[1];
-  return r.min + Math.random() * (r.max - r.min);
-}
+/** Unique effects are not listed: they have no number. LootSystem.roll() picks the values. */

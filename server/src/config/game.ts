@@ -51,11 +51,22 @@ export const GAME_CONFIG = {
     PER_ZONE: 2,
     /** Health and shield added for each player after the first (0.3 = +30%). */
     HEALTH_PER_EXTRA_PLAYER: 0.3,
+    /**
+     * Health for each level above the first: this share of the base on top, and everything times the
+     * growth. The growth keeps up with attack, cards and crits multiplying each other. It stops after
+     * GROWTH_LEVELS, because by then cards are as good as they get.
+     */
+    HEALTH_PER_LEVEL: 0.6,
+    HEALTH_GROWTH: 1.06,
+    BOSS_HEALTH_GROWTH: 1.08,
+    GROWTH_LEVELS: 50,
+    /** Levels never raise the crit chance above this. Cards and map bonuses come on top. */
+    MAX_CRIT_RATE: 0.4,
     /** Most enemies alive at once, however large the party. Zones wait their turn. */
     MAX_ALIVE: 120,
   },
 
-  /** Elite enemy settings (one elite per map; killing it unlocks the exit). */
+  /** Elite enemy settings (they come again and again, one at a time). */
   ELITE: {
     /** Levels added on top of the highest player level. */
     LEVEL_BONUS: 4,
@@ -63,8 +74,10 @@ export const GAME_CONFIG = {
     HP_SHIELD_BONUS: 0.2,
     /** XP multiplier vs what the underlying enemy type would give. */
     XP_MULTIPLIER: 2.0,
-    /** Fraction of the map's target enemy count to kill before the elite spawns. */
-    SPAWN_KILL_THRESHOLD: 0.5,
+    /** Killing this many opens the exit, on every map. So does any boss. */
+    TO_LEAVE: 2,
+    /** Share of the map's zone enemies to kill before an elite comes. TO_LEAVE times this must stay well below 1. */
+    SPAWN_KILL_THRESHOLD: 0.25,
     /** Hitbox (and client sprite) size multiplier. */
     SIZE_MULTIPLIER: 1.6,
   },

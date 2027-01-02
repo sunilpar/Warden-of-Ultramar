@@ -137,6 +137,9 @@ export class EnemySystem {
     this.pulseSystem = ps;
   }
 
+  /** Share of their health enemies heal each second (a map bonus). Bosses do not. */
+  regen = 0;
+
   update(dt: number): void {
     // Process pending slam casts (delayed after attack animation).
     const now = Date.now();
@@ -167,6 +170,7 @@ export class EnemySystem {
       enemy.tickShield(dt);
       enemy.tickCooldowns(dt);
       enemy.tickBleed(dt);
+      if (this.regen && !enemy.boss && !enemy.isDead) enemy.heal(enemy.maxHealth * this.regen * dt);
       switch (enemy.typeId) {
         case "chaos":
           this.updateChaos(enemy, dt);
@@ -348,7 +352,7 @@ export class EnemySystem {
    * Cheap line-of-sight check: raymarch the segment enemy -> target against
    * the collision grid, sampling every ~16px. Returns true if unobstructed.
    */
-  private hasLineOfSight(
+  hasLineOfSight(
     x1: number,
     y1: number,
     x2: number,
@@ -624,7 +628,7 @@ export class EnemySystem {
    * effectiveSpeed * dt formula as the player, so base speed 60 == 1px/tick
    * and percentage buffs (speedMultiplier) apply via recalcDerivedStats.
    */
-  private moveToward(
+  moveToward(
     enemy: Enemy,
     targetX: number,
     targetY: number,

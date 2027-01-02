@@ -6,7 +6,7 @@ import { GameRoom } from "../src/rooms/GameRoom";
 import { Player } from "../src/schema/Player";
 import { MAPS } from "../src/config/mapRegistry";
 import { CHESTS } from "../src/config/chests";
-import { ENEMY_STATS } from "../src/config/enemyStats";
+import type { ENEMY_STATS } from "../src/config/enemyStats";
 import { computeSkillDamage, pulseDamage } from "../src/config/skillDefs";
 import { Enemy } from "../src/schema/Enemy";
 import { RoomState } from "../src/schema/RoomState";
@@ -65,7 +65,7 @@ check("the client knows every zone is done", one.room.state.zonesDone.length ===
 for (const [name, { room }] of [["one", one], ["four", four]] as const) {
   const [id, chest]: any = [...room.state.chests.entries()][0];
   const p: any = room.state.players.get("p0");
-  const kinds = room.chestSystem.kindsOf.get(id) as (keyof typeof ENEMY_STATS)[];
+  const kinds = room.chestSystem.guardsOf(Number(id.slice(6))) as (keyof typeof ENEMY_STATS)[];
   [p.x, p.y] = [chest.x + 60, chest.y];
   const step = () => room.chestSystem.update(room.getHighestPlayerLevel(), room.runPartySize, () => room.nextGroundCardId());
   step();
@@ -74,10 +74,9 @@ for (const [name, { room }] of [["one", one], ["four", four]] as const) {
   p.x = chest.x + 20;
   step();
   const cards: any[] = [...room.state.groundCards.values()];
-  const skills = new Set(kinds.flatMap((k) => ENEMY_STATS[k].potentialSkills as string[]));
   check(`${name}: opens as a player walks over it`, chest.opened);
   check(`${name}: cards`, cards.length === (name === "one" ? 3 : 6), cards.map((c) => `${c.card.rarity} ${c.skill} ${c.level}`).join(", "));
-  check(`${name}: skills of its guards`, cards.every((c) => skills.has(c.skill)), kinds.join());
+  check(`${name}: all different, whoever guards it`, new Set(cards.map((c) => c.skill)).size === cards.length, kinds.join());
   check(`${name}: nothing common, first at least rare`, cards.every((c) => c.card.rarity !== "common") && cards[0].card.rarity !== "uncommon");
   check(`${name}: XP`, chest.xp > 0 && p.currentXp - before === chest.xp, chest.xp);
   step();

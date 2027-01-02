@@ -46,6 +46,8 @@ export interface DashCollisionWorld {
     y2: number,
     radius?: number,
   ): number;
+  /** Where a leap along `angle` ends, over anything. null: walls stop it here. */
+  leap?(x: number, y: number, angle: number, range: number, radius: number): { x: number; y: number } | null;
   readonly width: number;
   readonly height: number;
 }
@@ -115,6 +117,7 @@ export class DashSystem {
     angle: number,
     critRate: number,
     critDamage: number,
+    damageMult: number = 1,
   ): boolean {
     if (skillLevel <= 0) return false;
 
@@ -129,14 +132,11 @@ export class DashSystem {
     const rawX = player.x + Math.cos(angle) * range;
     const rawY = player.y + Math.sin(angle) * range;
 
-    // Stop the dash at the first wall along the path (clipping fix).
-    const dest = this.resolveDashDestination(
-      player.x,
-      player.y,
-      rawX,
-      rawY,
-      GAME_CONFIG.PLAYER.COLLISION_RADIUS,
-    );
+    // On the painted maps a player leaps over lava, water and rock onto the
+    // ground behind. Elsewhere the first wall stops it.
+    const radius = GAME_CONFIG.PLAYER.COLLISION_RADIUS;
+    const dest = this.mapSystem?.leap?.(startX, startY, angle, range, radius)
+      ?? this.resolveDashDestination(player.x, player.y, rawX, rawY, radius);
     const destX = dest.x;
     const destY = dest.y;
 
@@ -152,7 +152,7 @@ export class DashSystem {
 
     // Ice blast at L6+
     if (dashHasIceBlast(skillLevel)) {
-      this.doIceBlast(destX, destY, skillLevel, "player", sessionId, critRate, critDamage);
+      this.doIceBlast(destX, destY, skillLevel, "player", sessionId, critRate, critDamage, dashIceBlastDamage(skillLevel, "player", player.attack) * damageMult);
     }
 
     return true;
@@ -224,8 +224,8 @@ export class DashSystem {
     attackerId: string,
     critRate: number,
     critDamage: number,
+    damage: number,
   ): void {
-    const damage = dashIceBlastDamage(skillLevel);
     const radius = dashIceBlastRadius(skillLevel);
     if (damage <= 0 || radius <= 0) return;
 

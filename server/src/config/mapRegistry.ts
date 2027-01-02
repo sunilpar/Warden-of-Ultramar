@@ -19,19 +19,20 @@
  *
  * Rotation: map1 -> map2 -> map1 -> ... (see `next`).
  *
- * "cinder" and "breach" are the painted maps of the Three.js client:
- * cinder -> breach -> cinder -> ... "sump" is a third one, out of the rotation
- * for now. They only run in rooms created with `{ maps: "volcano" }`: the
- * Phaser client cannot draw them.
+ * "cinder" and "breach" are painted maps:
+ * cinder -> breach -> macragge -> cinder -> ... "sump" is a third one, out of the rotation
+ * for now. They run in rooms created with `{ maps: "volcano" }`, which the
+ * client always asks for.
  */
 import { LAYERED_MAP } from "./layeredMap";
 import { LAYERED_MAP_2 } from "./layeredMap2";
 import { LOBBY_MAP } from "./lobbyMap";
-import { BREACH_MAP, CINDER_MAP, HALL_MAP, SUMP_MAP } from "./volcanoMaps";
+import { BREACH_MAP, CINDER_MAP, HALL_MAP, MACRAGGE_MAP, SUMP_MAP } from "./volcanoMaps";
+import type { BossId } from "./bosses";
 import type { EnemyTypeId } from "./enemyStats";
 import type { ModifierId } from "./modifiers";
 
-export type MapId = "lobby" | "map1" | "map2" | "cinder" | "sump" | "breach";
+export type MapId = "lobby" | "map1" | "map2" | "cinder" | "sump" | "breach" | "macragge";
 
 /** Subset of MapIds used as the room's ROTATING gameplay map. */
 export type GameMapId = Exclude<MapId, "lobby">;
@@ -46,6 +47,17 @@ export interface MapDef {
   info: { name: string; description: string };
   /** The gameplay map players go to when they clear this one. */
   next: GameMapId;
+  /** The map's own boss. */
+  stage?: StageDef;
+}
+
+/** Where a boss rises. Needs stageRadius() of open ground around it. */
+export interface StageDef {
+  x: number;
+  y: number;
+  boss: BossId;
+  /** An altar: it comes only when called. */
+  summon?: boolean;
 }
 
 /**
@@ -76,6 +88,12 @@ export interface LayeredMapData {
     height: number;
     /** Types this zone draws from. Without it: the usual spawn odds. */
     enemies?: EnemyTypeId[];
+    /** A chest always stands here. */
+    chest?: boolean;
+    /** Never a chest here. */
+    plain?: boolean;
+    /** They come through a portal. */
+    portal?: boolean;
   }[];
 }
 
@@ -117,6 +135,7 @@ export const MAPS: Record<MapId, MapDef> = {
       description: "Lava fields around an overgrown Orck camp.",
     },
     next: "breach",
+    stage: { x: 4304, y: 864, boss: "magos" },
   },
   breach: {
     data: BREACH_MAP,
@@ -125,7 +144,18 @@ export const MAPS: Record<MapId, MapDef> = {
       name: "Blackstone Breach",
       description: "Chaos marines storm a waking Necron tomb. Both will turn on you.",
     },
+    next: "macragge",
+    stage: { x: 4128, y: 2096, boss: "overlord" },
+  },
+  macragge: {
+    data: MACRAGGE_MAP,
+    modifiers: [],
+    info: {
+      name: "Macragge",
+      description: "Green hills and white cities. Chaos pours through the portals, and an altar waits for blood.",
+    },
     next: "cinder",
+    stage: { x: 4800, y: 1130, boss: "bloodsworn", summon: true },
   },
   sump: {
     data: SUMP_MAP,
@@ -137,6 +167,9 @@ export const MAPS: Record<MapId, MapDef> = {
     next: "cinder",
   },
 };
+
+/** Where the world boss has his domain. */
+export const WORLD_BOSS_MAP: GameMapId = "macragge";
 
 /** The first gameplay map a new room starts on. */
 export const DEFAULT_MAP: GameMapId = "map1";

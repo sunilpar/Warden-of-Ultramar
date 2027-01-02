@@ -68,6 +68,11 @@ import { BashSystem } from "../systems/BashSystem";
 import { ServoSystem } from "../systems/ServoSystem";
 import { BASH, SERVO, SWORD, bashCanCharge } from "../config/weaponSkills";
 import { ReviveSystem } from "../systems/ReviveSystem";
+import { BossSystem } from "../systems/BossSystem";
+import { ShopSystem } from "../systems/ShopSystem";
+import { SHOP } from "../config/shop";
+import { MAX_TIER } from "../config/lootTiers";
+import { GoldSystem } from "../systems/GoldSystem";
 import { dealStarterCards } from "../systems/starterCards";
 import { readLoadout } from "../config/loadout";
 import {
@@ -75,10 +80,12 @@ import {
   DEFAULT_MAP,
   firstMap,
   lobbyMap,
+  WORLD_BOSS_MAP,
   type MapId,
   type GameMapId,
 } from "../config/mapRegistry";
-import type { EnemyTypeId } from "../config/enemyStats";
+import { type EnemyTypeId } from "../config/enemyStats";
+import { WORLD_BOSS } from "../config/bosses";
 import { spawnSlots } from "../config/lobbyMap";
 import {
   SKILL_DEFS,
@@ -98,6 +105,7 @@ import {
 import { cardModMetadata } from "../config/cardMods";
 import {
   rollThreeOffers,
+  tierForMapsCleared,
   rolledMapStatId,
   readAppliedStats,
   getActiveDropRateMult,
@@ -105,6 +113,7 @@ import {
   applyActiveMapStatsToPlayer,
   applyActiveMapStatsToEnemy,
   tierForLevel,
+  getMapBonuses,
   type RolledMapStat,
 } from "../config/mapStats";
 import { MapStat } from "../schema/MapStat";
@@ -159,8 +168,11 @@ const LOBBY_SPAWN_MIN_GAP = 32;
  */
 const LOBBY_EMPTY_GRACE_MS = 5 * 60 * 1000;
 
-/** How far a player can reach for a card on the ground, px. */
-const PICKUP_RANGE = 180;
+
+/** Longest time a player is left in peace while their screen loads a map. */
+const LOADING_MS = 90 * 1000;
+/** A cast this much too early waits for its slot, s. */
+const EARLY_CAST = 0.15;
 
 export class GameRoom extends Room {
   state = new RoomState();
@@ -191,12 +203,18 @@ export class GameRoom extends Room {
   private bashSystem!: BashSystem;
   private servoSystem!: ServoSystem;
   private reviveSystem!: ReviveSystem;
+  private bossSystem!: BossSystem;
+  private shopSystem!: ShopSystem;
+  private goldSystem!: GoldSystem;
+  /** What the map bonuses in effect change about this map. */
+  private bonus = getMapBonuses([]);
+  /** Since when each player stands in the exit. */
+  private atExitSince = new Map<string, number>();
   /** Spawn zones that have already triggered (one-time spawn each). */
   private spawnedZones = new Set<number>();
   /** Enemies killed so far this map (drives the elite spawn threshold). */
   private enemiesKilled: number = 0;
   /** True once this map's single elite enemy has spawned. */
-  private eliteSpawned: boolean = false;
   private mapId: GameMapId = DEFAULT_MAP;
   /** Which set of maps this room plays, and the one its runs start on. */
   private maps: string = "";
@@ -210,7 +228,6 @@ export class GameRoom extends Room {
    * players, then re-applies only what is still active - so expired
    * stats are fully removed and nothing compounds across transitions.
    */
-  private lastAppliedStats: import("../config/mapStats").AppliedMapStat[] = [];
   /** Per-player pending 3 offers sent to each player at the exit point. */
   private currentMapStatOffers = new Map<string, SerializedMapStatOffer[]>();
   /** Count of alive players who have a picker open. 0 = no picker active. */
@@ -348,13 +365,13 @@ export class GameRoom extends Room {
     this.mapId = mapId;
     const def = MAPS[mapId];
     this.activeModifiers = def.modifiers;
+    this.bonus = getMapBonuses(readAppliedStats(this.state.activeMapStats.values()));
 
     // ---- Per-map systems (fresh instances = zero stale state) ----
     this.mapSystem = new MapSystem(def.data);
     this.playerSystem = new PlayerSystem(this.state, this.mapSystem, mapId);
     this.enemySystem = new EnemySystem(this.state, this.mapSystem);
     this.lootSystem = new LootSystem(this.state);
-    this.chestSystem = new ChestSystem(this.state, this.mapSystem, this.lootSystem, def.data, (only) => this.pickEnemyType(only));
     this.projectileSystem = new ProjectileSystem(this.state, this.mapSystem);
     this.clawSystem = new ClawSystem(this.state);
     this.slamSystem = new SlamSystem(this.state, this.mapSystem);
@@ -380,6 +397,18 @@ export class GameRoom extends Room {
     this.enemySystem.setDashSystem(this.dashSystem);
     this.enemySystem.setVortexSystem(this.vortexSystem);
     this.enemySystem.setPulseSystem(this.pulseSystem);
+    this.enemySystem.regen = this.bonus.regen;
+    this.bossSystem = new BossSystem(this.state, this.mapSystem, {
+      enemies: this.enemySystem, shots: this.projectileSystem, slam: this.slamSystem, pulse: this.pulseSystem, shock: this.shockSystem,
+      dash: this.dashSystem, sword: this.swordSystem, bash: this.bashSystem, servo: this.servoSystem,
+      prepare: (boss) => this.prepareEnemy(boss),
+      level: () => this.getHighestPlayerLevel(),
+      tier: () => tierForMapsCleared(this.state.mapsCleared),
+    }, def.data, def.stage, this.bonus);
+    // After the stages: chests keep away from them
+    this.chestSystem = new ChestSystem(this.state, this.mapSystem, this.lootSystem, def.data, (only) => this.pickEnemyType(only), this.bonus.chests);
+    this.shopSystem = new ShopSystem(() => this.shopStock(), () => this.getHighestPlayerLevel());
+    this.goldSystem = new GoldSystem(this.state);
 
     // ---- Per-map bookkeeping + synced state reset ----
     // Clear any lingering picker state so the next exit opens a
@@ -392,7 +421,7 @@ export class GameRoom extends Room {
     this.spawnedZones.clear();
     this.state.zonesDone.clear();
     this.enemiesKilled = 0;
-    this.eliteSpawned = false;
+    this.atExitSince.clear();
     this.transitioning = false;
     this.state.mapId = mapId;
     this.state.enemies.clear();
@@ -405,6 +434,8 @@ export class GameRoom extends Room {
     this.state.groundCards.clear();
     this.state.eliteAlive = false;
     this.state.exitUnlocked = false;
+    this.state.elitesKilled = 0;
+    this.state.elitesToLeave = GAME_CONFIG.ELITE.TO_LEAVE;
     this.state.eliteKills = 0;
     this.state.eliteKillsNeeded = this.eliteKillThreshold();
     // Enemy spawn grace: no spawns for the first 5 seconds after the map
@@ -416,11 +447,6 @@ export class GameRoom extends Room {
     // currentMapId is updated to the new map). Lobby players stay
     // where they are - they rejoin only when a new run starts.
     const spawn = this.mapSystem.getSpawnPoint();
-    // Undo the stats that were in effect on the PREVIOUS map (snapshot
-    // taken before expiry), then re-apply only what is STILL active.
-    // This correctly removes expired stats' bonuses - reading the
-    // current state after deletion would skip them entirely.
-    const undoFrom = this.lastAppliedStats;
     const stillActive = readAppliedStats(this.state.activeMapStats.values());
     this.state.players.forEach((p) => {
       // Lobby players are not part of the run - skip them entirely.
@@ -432,45 +458,10 @@ export class GameRoom extends Room {
       p.x = spawn.x;
       p.y = spawn.y;
       p.inputQueue.length = 0;
-      // CRITICAL: undo every map-derived bonus before re-applying,
-      // otherwise each map transition would compound them. We do
-      // NOT touch player base stats (attack, baseMoveSpeed, etc.)
-      // - those are level-derived and survive map transitions.
-      p.damageMultiplier = Math.max(
-        0,
-        p.damageMultiplier - this.appliedGoodSum(undoFrom, "damage_mult"),
-      );
-      p.speedMultiplier = Math.max(
-        0,
-        p.speedMultiplier - this.appliedGoodSum(undoFrom, "move_speed_mult"),
-      );
-      p.critRate = Math.max(
-        0,
-        p.critRate - this.appliedGoodSum(undoFrom, "crit_rate"),
-      );
-      p.critDamage = Math.max(
-        1,
-        p.critDamage - this.appliedGoodSum(undoFrom, "crit_damage"),
-      );
-      p.defence = Math.max(
-        0,
-        p.defence - this.appliedGoodSum(undoFrom, "defence"),
-      );
-      // Reverse prior max_health_mult bonuses. applyActiveMapStatsToPlayer
-      // multiplies per-stat: newMax = round(max * Π(1+v_i)). Undo by
-      // dividing by the same product, mirroring how they were applied.
-      let hpDiv = 1;
-      for (const a of undoFrom) {
-        if (a.goodEffect === "max_health_mult") hpDiv *= 1 + a.goodValue;
-      }
-      if (hpDiv !== 1) {
-        p.maxHealth = Math.max(1, Math.round(p.maxHealth / hpDiv));
-        p.currentHealth = Math.min(
-          p.maxHealth,
-          Math.max(1, Math.round(p.currentHealth / hpDiv)),
-        );
-      }
-      p.mapCooldownReduction = 0;
+      // Trade the bonuses of the last map for those of this one. What the
+      // player has from levels and points stays as it is.
+      p.mapSpeed = 1;
+      applyPlayerModifiers(p, this.activeModifiers);
       applyActiveMapStatsToPlayer(p, stillActive);
     });
 
@@ -506,7 +497,8 @@ export class GameRoom extends Room {
     this.lobbyPlayerSystem.update(dt);
     this.playerSystem.update(dt);
     this.enemySystem.update(dt);
-    this.bashSystem.update(dt); // turns shots around before they move on and hit
+    this.bossSystem.update(dt);
+    this.bashSystem.update(dt);
     this.projectileSystem.update(dt);
     this.servoSystem.update();
     this.clawSystem.update(dt);
@@ -522,6 +514,11 @@ export class GameRoom extends Room {
       // PlayerSystem (already done above). Skip skill/shield ticks.
       if (p.currentMapId !== this.mapId) return;
       p.tickSlotCooldowns(dt);
+      p.queued.forEach((cast, i) => {
+        if (!p.isSlotReady(i)) return;
+        delete p.queued[i];
+        cast();
+      });
       if (p.isDead) return;
       p.tickShield(dt);
       p.tickBleed(dt);
@@ -530,6 +527,7 @@ export class GameRoom extends Room {
     this.reviveSystem.update();
     // Clean up dead enemies
     this.cleanupDeadEnemies();
+    this.goldSystem.flush((id, drops) => this.clients.getById(id)?.send("gold", drops));
     // Viewport-activated spawning
     this.checkSpawnZones();
     this.chestSystem.update(this.getHighestPlayerLevel(), this.runPartySize, () => this.nextGroundCardId());
@@ -604,9 +602,33 @@ export class GameRoom extends Room {
     return Math.min(GAME_CONFIG.ENEMY.MAX_ALIVE, base * this.perZone());
   }
 
-  /** Enemies one spawn zone raises. */
+  /** Enemies one spawn zone raises. With a map bonus it can be a fraction: then some zones raise one more. */
   private perZone(): number {
-    return GAME_CONFIG.ENEMY.PER_ZONE * Math.max(1, this.runPartySize);
+    return GAME_CONFIG.ENEMY.PER_ZONE * Math.max(1, this.runPartySize) * this.bonus.enemies;
+  }
+
+  /** Party size, map modifiers and map bonuses, for an enemy that has just spawned. */
+  private prepareEnemy(e: Enemy): void {
+    e.toughen(this.partyToughness());
+    applyEnemyModifiers(e, this.activeModifiers);
+    applyActiveMapStatsToEnemy(e, readAppliedStats(this.state.activeMapStats.values()));
+  }
+
+  /** Cards for one shelf of the shop: any skill, and stats better than what the map drops. */
+  private shopStock(): CardInstance[] {
+    this.refreshLootContext();
+    const level = this.getHighestPlayerLevel();
+    const run = tierForMapsCleared(this.state.mapsCleared);
+    const tier = Math.min(MAX_TIER, Math.max(run, tierForLevel(level)) + SHOP.TIERS_ABOVE);
+    return this.chestSystem.roll({ source: "shop", level, tier, count: SHOP.OFFERS[run - 1], first: SHOP.FIRST, others: SHOP.LEAST[run - 1] });
+  }
+
+  /** The shop is open to whoever has the windows at the exit open. */
+  private shopping(client: Client, deal: (p: Player) => void): void {
+    const p = this.state.players.get(client.sessionId);
+    if (!p || p.isDead || !this.maps || !this.currentMapStatOffers.has(client.sessionId)) return;
+    deal(p);
+    client.send("shop", this.shopSystem.view(p));
   }
 
   /** How much tougher every enemy is for a larger party. */
@@ -650,8 +672,8 @@ export class GameRoom extends Room {
 
   /**
    * SERVER-AUTHORITATIVE MAP EXIT (per-player picker).
-   * When the elite is dead (`exitUnlocked`), the moment ANY alive
-   * player stands inside the exit zone, that player gets their own
+   * When the way is open (`exitUnlocked`), ANY alive player who stands
+   * inside the exit zone (on the painted maps for SHOP.EXIT_MS) gets their own
    * map-stat picker (with their own 3 rolled offers). Stepping off
    * the exit closes only THAT player's picker; everyone else's stays
    * open. Picking resolves at the room level: the chosen stat is
@@ -678,6 +700,12 @@ export class GameRoom extends Room {
         p.y >= ex.y &&
         p.y <= ex.y + ex.height;
       const hasOffer = this.currentMapStatOffers.has(p.sessionId);
+      if (!inside) this.atExitSince.delete(p.sessionId);
+      else if (!hasOffer && this.maps) {
+        const since = this.atExitSince.get(p.sessionId) ?? Date.now();
+        this.atExitSince.set(p.sessionId, since);
+        if (Date.now() - since < SHOP.EXIT_MS) return;
+      }
       if (inside && !hasOffer) {
         // Player just stepped onto the exit: roll THEIR OWN set of
         // offers and ship them only to this player's client.
@@ -693,7 +721,9 @@ export class GameRoom extends Room {
         const targetCount = 3 * partySize;
         const allRolled: RolledMapStat[] = [];
         while (allRolled.length < targetCount) {
-          allRolled.push(...rollThreeOffers(tier));
+          // The next map may have an altar of its own
+          const altar = MAPS[def.next].stage?.boss === WORLD_BOSS;
+          allRolled.push(...rollThreeOffers(tier, !!this.maps, altar ? "world_boss" : undefined));
         }
         const serialized = allRolled.map((o, i) => ({
           index: i,
@@ -717,6 +747,7 @@ export class GameRoom extends Room {
             offers: serialized,
             playerCount: partySize,
           });
+          if (this.maps) client.send("shop", this.shopSystem.view(p));
         }
       } else if (!inside && hasOffer) {
         // Player stepped off the exit (or cancelled): close ONLY
@@ -732,16 +763,6 @@ export class GameRoom extends Room {
     if (!this.currentMapStatOffers.delete(p.sessionId)) return;
     this.mapStatPickersOpen--;
     this.clients.getById(p.sessionId)?.send("mapStatCancelled", {});
-  }
-
-  /** Sum the GOOD-side values of a single effect across an AppliedMapStat list. */
-  private appliedGoodSum(
-    active: import("../config/mapStats").AppliedMapStat[],
-    effect: import("../config/mapStats").StatEffect,
-  ): number {
-    let s = 0;
-    for (const a of active) if (a.goodEffect === effect) s += a.goodValue;
-    return s;
   }
 
   /**
@@ -762,13 +783,6 @@ export class GameRoom extends Room {
       if (!offers || offerIndex < 0 || offerIndex >= offers.length) return;
     }
     const offer = offerIndex === -1 ? null : offers![offerIndex];
-
-    // Snapshot what is currently in effect BEFORE adding the new pick:
-    // initMap must undo exactly what players currently carry (the new
-    // pick hasn't been applied yet, so it must not be in the snapshot).
-    this.lastAppliedStats = readAppliedStats(
-      this.state.activeMapStats.values(),
-    );
 
     // Key of the newly picked stat (empty when "no mods"). Used below
     // to skip it during the duration decrement.
@@ -834,7 +848,8 @@ export class GameRoom extends Room {
 
     // ---- Everyone is on the exit: transition now ----
     this.transitioning = true;
-    const nextMapId = MAPS[this.mapId].next;
+    // A world boss is only ever met in his own domain
+    const nextMapId = offer?.goodEffect === "world_boss" ? WORLD_BOSS_MAP : MAPS[this.mapId].next;
     const modLabel = offer ? `${offer.goodName}+${offer.badName}` : "(no mods)";
     console.log(
       `[MAP] Exit picked ${modLabel} — transitioning ${this.mapId} -> ${nextMapId}`,
@@ -886,7 +901,12 @@ export class GameRoom extends Room {
         // Each zone spawns PER_ZONE enemies per player. One with a chest
         // raises the chest's guards instead, in a ring around it.
         const guards = this.chestSystem.guardsOf(i);
-        const spawns = guards ? guards.length * Math.max(1, this.runPartySize) : this.perZone();
+        const many = guards ? guards.length * Math.max(1, this.runPartySize) * this.bonus.enemies : this.perZone();
+        const spawns = Math.floor(many + Math.random());
+        if (guards) {
+          this.refreshLootContext();
+          this.chestSystem.fill(i, enemyLevel, this.runPartySize);
+        }
         const turn = Math.random() * Math.PI * 2;
         for (let s = 0; s < spawns; s++) {
           const at = this.mapSystem.reach(
@@ -904,12 +924,7 @@ export class GameRoom extends Room {
           );
           const spawnedEnemy = this.state.enemies.get(spawnId);
           if (spawnedEnemy) {
-            spawnedEnemy.toughen(this.partyToughness());
-            applyEnemyModifiers(spawnedEnemy, this.activeModifiers);
-            applyActiveMapStatsToEnemy(
-              spawnedEnemy,
-              readAppliedStats(this.state.activeMapStats.values()),
-            );
+            this.prepareEnemy(spawnedEnemy);
             // Loot roll: may attach a modded card to this enemy.
             this.refreshLootContext();
             const card = this.lootSystem.rollEnemyCard(spawnedEnemy);
@@ -929,6 +944,7 @@ export class GameRoom extends Room {
    * Falls back to equal split if no damage was tracked.
    */
   private awardKillXp(enemy: Enemy): void {
+    enemy.xpReward = Math.round(enemy.xpReward * this.bonus.xp);
     const trackers = enemy.damageTrackers;
     if (trackers.size === 0) {
       // No damage tracked — split among all alive players.
@@ -960,8 +976,7 @@ export class GameRoom extends Room {
       const killer = this.state.players.get(killerId);
       if (killer && !killer.isDead) {
         killer.addXp(enemy.xpReward);
-        // Charge heal skill by kill count (L1-4 mode)
-        killer.addHealKill();
+        if (this.bonus.killHeal) killer.heal(killer.maxHealth * this.bonus.killHeal);
       }
     }
 
@@ -987,12 +1002,15 @@ export class GameRoom extends Room {
       if (enemy) {
         // Award XP: killer gets 100%, other damagers get 50%.
         this.awardKillXp(enemy);
+        this.goldSystem.drop(enemy, this.runPartySize);
         // Loot drop: uncommon+ cards drop to the ground.
-        // An elite bursts like a chest instead.
-        if (enemy.isElite) this.chestSystem.burst(enemy, this.runPartySize, () => this.nextGroundCardId());
+        // An elite bursts like a chest instead, and a boss leaves one.
+        if (enemy.isElite || enemy.boss) this.refreshLootContext();
+        if (enemy.boss) this.chestSystem.leave(enemy, this.runPartySize, tierForMapsCleared(this.state.mapsCleared));
+        else if (enemy.isElite) this.chestSystem.burst(enemy, this.runPartySize, () => this.nextGroundCardId());
         else this.lootSystem.dropOnDeath(enemy, () => this.nextGroundCardId());
         // Kill bookkeeping: elite threshold + exit unlock.
-        this.onEnemyKilled(enemy);
+        this.onEnemyKilled(enemy, id);
       }
       // Despawn any slams/projectiles owned by this enemy.
       if (this.enemySystem) this.enemySystem.cleanupOnEnemyDeath(id);
@@ -1001,15 +1019,23 @@ export class GameRoom extends Room {
   }
 
   /**
-   * Kill bookkeeping: unlocks the map exit when the ELITE enemy dies,
-   * and triggers the one-time elite spawn once ~50% of the map's
-   * enemies have been killed.
+   * Kill bookkeeping. Two elites (ELITE.TO_LEAVE) open the exit on every map,
+   * and so does any boss. Other kills count towards the next elite, also while
+   * one is alive: zone enemies never come back, so none may be wasted.
    */
-  private onEnemyKilled(enemy: Enemy): void {
+  private onEnemyKilled(enemy: Enemy, id: string): void {
+    if (enemy.boss) {
+      this.bossSystem.fell(id);
+      this.state.exitUnlocked = true;
+      console.log(`[BOSS] ${enemy.title} defeated`);
+      return;
+    }
     if (enemy.isElite) {
       this.state.eliteAlive = false;
-      this.state.exitUnlocked = true;
-      console.log("[ELITE] Elite defeated - map exit unlocked!");
+      if (++this.state.elitesKilled >= this.state.elitesToLeave) this.state.exitUnlocked = true;
+      console.log(`[ELITE] Elite defeated (${this.state.elitesKilled} of ${this.state.elitesToLeave} to leave)`);
+      // Kills made meanwhile may already be enough for the next one
+      this.maybeSpawnElite();
       return;
     }
     this.enemiesKilled++;
@@ -1027,19 +1053,20 @@ export class GameRoom extends Room {
     return Math.ceil(
       MAPS[this.mapId].data.enemySpawnZones.length *
         this.perZone() *
-        GAME_CONFIG.ELITE.SPAWN_KILL_THRESHOLD,
+        GAME_CONFIG.ELITE.SPAWN_KILL_THRESHOLD *
+        this.bonus.eliteKills,
     );
   }
 
   /**
-   * Spawn the map's single ELITE enemy once players have killed ~50% of
-   * the map's target enemy count. The elite is a random type drawn from
+   * Spawn an ELITE enemy once players have killed enough since the last
+   * one. Only one is alive at a time. The elite is a random type drawn from
    * the normal enemy pool, ELITE.LEVEL_BONUS levels above the highest
    * player, with +20% HP/shield and double XP on top of that. It spawns
    * at the center of a random enemy spawn zone.
    */
   private maybeSpawnElite(): void {
-    if (this.eliteSpawned) return;
+    if (this.state.eliteAlive) return;
     const zones = MAPS[this.mapId].data.enemySpawnZones;
     if (zones.length === 0) return;
     // The number the players see: somebody joining late does not move it
@@ -1055,23 +1082,23 @@ export class GameRoom extends Room {
     );
     const elite = this.state.enemies.get(spawnId);
     if (!elite) return;
-    // Elites always carry a card (no spawn-with-card gate).
-    this.refreshLootContext();
-    const eliteCard = this.lootSystem.rollEnemyCardForced(elite);
-    if (eliteCard) elite.card = eliteCard;
     elite.toughen(this.partyToughness());
     elite.makeElite(
       GAME_CONFIG.ELITE.HP_SHIELD_BONUS,
       GAME_CONFIG.ELITE.XP_MULTIPLIER,
       GAME_CONFIG.ELITE.SIZE_MULTIPLIER,
     );
+    // Elites always carry a card (no spawn-with-card gate), maybe of a skill only elites have.
+    this.refreshLootContext();
+    const eliteCard = this.lootSystem.rollEnemyCardForced(elite);
+    if (eliteCard) elite.card = eliteCard;
     applyEnemyModifiers(elite, this.activeModifiers);
     applyActiveMapStatsToEnemy(
       elite,
       readAppliedStats(this.state.activeMapStats.values()),
     );
-    this.eliteSpawned = true;
     this.state.eliteAlive = true;
+    this.enemiesKilled = this.state.eliteKills = 0;
     console.log(
       `[ELITE] Spawned elite ${elite.typeId} (level ${elite.level}) at ` +
         `(${Math.round(elite.x)}, ${Math.round(elite.y)})`,
@@ -1111,19 +1138,15 @@ export class GameRoom extends Room {
       const skill = card.skill as SkillId;
       // THIS card's own level — duplicates never share cast power.
       const level = Math.max(1, Math.floor(card.level || 1));
-      if (!player.isSlotReady(slot)) return; // this SLOT is on cooldown
+      if (!player.isSlotReady(slot)) {
+        // A held key asks a little early: it goes off the moment the slot is ready, however slow the line is
+        if (player.slotWait(slot) <= EARLY_CAST) player.queued[slot] = () => this.messages[1](client, msg);
+        return;
+      }
       if (player.charge) return; // both hands are on the shield
 
       if (skill === "heal") {
-        const healed = this.healSystem.castPlayerHeal(player, slot);
-        if (healed) {
-          const lvl6 = level >= SKILL_DEFS.heal.aoeUnlockLevel;
-          if (lvl6) {
-            player.startSlotCooldown(slot, healCooldown(level));
-          } else {
-            player.consumeHealCharge(slot);
-          }
-        }
+        if (this.healSystem.castPlayerHeal(player, slot)) player.startSlotCooldown(slot, healCooldown(level));
         return;
       }
 
@@ -1185,7 +1208,7 @@ export class GameRoom extends Room {
             player.slotCritRateBonus(slot),
           player.critDamage + player.slotCritDamageBonus(slot),
           player.slotRadiusMult(slot),
-          player.slotDamageBonus(slot) * player.slotUniqueDamageMult(slot),
+          player.damageMultiplier * player.slotDamageBonus(slot) * player.slotUniqueDamageMult(slot),
         );
         player.startSlotCooldown(slot, pulseCooldown(level));
       } else if (skill === "shock") {
@@ -1197,6 +1220,7 @@ export class GameRoom extends Room {
             player.slotCritRateBonus(slot),
           player.critDamage + player.slotCritDamageBonus(slot),
           msg.angle,
+          player.damageMultiplier * player.slotDamageBonus(slot),
         );
         player.startSlotCooldown(slot, SKILL_DEFS.shock.baseCooldown);
       } else if (skill === "dash") {
@@ -1208,6 +1232,7 @@ export class GameRoom extends Room {
           skillCritRate("dash", level, player.critRate) +
             player.slotCritRateBonus(slot),
           player.critDamage + player.slotCritDamageBonus(slot),
+          player.damageMultiplier * player.slotDamageBonus(slot),
         );
         player.startSlotCooldown(slot, dashCooldown(level));
       } else if (skill === "vortex") {
@@ -1219,7 +1244,7 @@ export class GameRoom extends Room {
           msg.angle,
           level,
           player.attack,
-          player.damageMultiplier * player.slotDamageBonus(slot),
+          player.damageMultiplier,
           skillCritRate("vortex", level, player.critRate) +
             player.slotCritRateBonus(slot),
           player.critDamage + player.slotCritDamageBonus(slot),
@@ -1290,32 +1315,14 @@ export class GameRoom extends Room {
     6: (client: Client, msg: { stat: string }) => {
       const player = this.state.players.get(client.sessionId);
       if (!player || player.skillPoints <= 0) return;
-      const stat = msg.stat;
-      if (stat === "health") {
-        player.maxHealth += 500;
-        if (!player.isDead) player.currentHealth += 500;
-      } else if (stat === "attack") {
-        player.attack += 20;
-      } else if (stat === "defence") {
-        player.defence = Math.min(0.95, player.defence + 0.02);
-      } else if (stat === "critRate") {
-        player.critRate += 0.02;
-      } else if (stat === "critDamage") {
-        player.critDamage += 0.2;
-      } else if (stat === "moveSpeed") {
-        player.speedMultiplier += 0.05;
-        player.recalcDerivedStats();
-      } else if (stat === "shield") {
-        // Upgrades shield CARD/SLOT level (faster recovery), NOT shield amount.
-        // Shield amount grows automatically with player level.
-        // Don't spend a skill point if already at max level (10).
-        if (player.shieldCardLevel >= 10) return;
-        player.upgradeShieldSlot();
-      } else {
+      if (msg?.stat !== "shield") {
+        player.raiseStat(msg?.stat);
         return;
       }
+      // Faster recovery, NOT more shield: that grows with the level by itself.
+      if (player.shieldCardLevel >= Player.MAX_SHIELD_CARD_LEVEL) return;
+      player.upgradeShieldSlot();
       player.skillPoints -= 1;
-      player.recalcDerivedStats();
     },
 
     // ---- Spend skill point on ONE card upgrade ----
@@ -1362,8 +1369,8 @@ export class GameRoom extends Room {
 
     // ---- Batch upgrade from the C tab (SAVE button) ----
     // Applies ALL of a player's pending point allocations in one shot,
-    // after the single confirmation popup. Caps (defence 95%, shield
-    // card L10, card L10) are respected on the server.
+    // after the single confirmation popup. Caps (PLAYER_STATS.POINT_CAPS,
+    // shield card L10, card L10) hold here: points above them are kept.
     // msg: {
     //   stats:    { [statId]: count, ... }   // health/attack/defence/critRate/critDamage/moveSpeed
     //   shieldLevels: number                  // shield card slot upgrades
@@ -1400,29 +1407,15 @@ export class GameRoom extends Room {
       // ---- Apply stat upgrades ----
       for (const [stat, raw] of Object.entries(stats)) {
         const count = Math.max(0, Math.floor(raw ?? 0));
-        for (let i = 0; i < count; i++) {
-          if (stat === "health") {
-            player.maxHealth += 500;
-            if (!player.isDead) player.currentHealth += 500;
-          } else if (stat === "attack") {
-            player.attack += 20;
-          } else if (stat === "defence") {
-            player.defence = Math.min(0.95, player.defence + 0.02);
-          } else if (stat === "critRate") {
-            player.critRate += 0.02;
-          } else if (stat === "critDamage") {
-            player.critDamage += 0.2;
-          } else if (stat === "moveSpeed") {
-            player.speedMultiplier += 0.05;
-          }
-          // Unknown stats are silently ignored (already paid the SP).
-        }
+        // Pays for itself, and stops at a cap
+        for (let i = 0; i < count; i++) if (!player.raiseStat(stat)) break;
       }
 
       // ---- Apply shield slot upgrades (cap at MAX_SHIELD_CARD_LEVEL = 10) ----
       for (let i = 0; i < shieldReq; i++) {
         if (player.shieldCardLevel >= Player.MAX_SHIELD_CARD_LEVEL) break;
         player.upgradeShieldSlot();
+        player.skillPoints--;
       }
 
       // ---- Apply per-slot card upgrades (each card caps at level 10) ----
@@ -1432,14 +1425,12 @@ export class GameRoom extends Room {
         if (slot < 0 || slot >= NUM_CARD_SLOTS || levels <= 0) continue;
         for (let i = 0; i < levels; i++) {
           if (!player.upgradeSlotCard(slot)) break; // already at card L10
+          player.skillPoints--;
         }
       }
 
-      // ---- Bill the skill points ----
-      player.skillPoints -= requested;
-      player.recalcDerivedStats();
       console.log(
-        `[UPGRADE] ${client.sessionId} applied batch (${requested} SP spent) ` +
+        `[UPGRADE] ${client.sessionId} applied batch (${requested} SP asked) ` +
           `stats=${JSON.stringify(stats)} shield=${shieldReq} cards=${JSON.stringify(cards)}`,
       );
     },
@@ -1477,10 +1468,6 @@ export class GameRoom extends Room {
       if (Date.now() < gc.pickupLockUntil) return;
       const slot = msg?.slot | 0;
       if (slot < 0 || slot >= NUM_CARD_SLOTS) return;
-      // Must be close enough to pick up (PICKUP_RANGE).
-      const dx = gc.x - player.x;
-      const dy = gc.y - player.y;
-      if (dx * dx + dy * dy > PICKUP_RANGE * PICKUP_RANGE) return;
       const card = gc.card;
       if (!card || !card.skill) return;
       // Equip into the exact slot; the replaced card (if any) drops.
@@ -1591,10 +1578,6 @@ export class GameRoom extends Room {
       if (Date.now() < gc.pickupLockUntil) return;
       const inv = msg?.inv | 0;
       if (inv < 0 || inv >= NUM_INVENTORY_SLOTS) return;
-      // Same reach rule as HUD pickup (msg 11).
-      const dx = gc.x - player.x;
-      const dy = gc.y - player.y;
-      if (dx * dx + dy * dy > PICKUP_RANGE * PICKUP_RANGE) return;
       const card = gc.card;
       if (!card || !card.skill) return;
       // Pickup should NEVER silently fail — if the target inventory slot
@@ -1733,6 +1716,38 @@ export class GameRoom extends Room {
     24: (client: Client, _msg: any) => {
       const player = this.state.players.get(client.sessionId);
       if (player && player.currentMapId === this.mapId) this.reviveSystem.raise(player);
+    },
+
+    // The shop at the exit. Each answers with "shop".
+    // Sell an inventory card. { inv }
+    25: (client: Client, msg: { inv: number | number[] }) => this.shopping(client, (p) => this.shopSystem.sell(p, msg?.inv)),
+    // Buy a card into the inventory. { index }
+    26: (client: Client, msg: { index: number }) => this.shopping(client, (p) => this.shopSystem.buy(p, msg?.index)),
+    // New cards on the shelf, for gold.
+    27: (client: Client, _msg: any) => this.shopping(client, (p) => this.shopSystem.reroll(p)),
+    // Change gold into XP, as far as the next level.
+    28: (client: Client, _msg: any) => this.shopping(client, (p) => this.shopSystem.learn(p)),
+
+    // Interaction button on an altar: call its boss.
+    29: (client: Client, _msg: any) => {
+      const player = this.state.players.get(client.sessionId);
+      if (player && player.currentMapId === this.mapId) this.bossSystem.summon(player);
+    },
+
+    // The client loads the next map ({ on: true }), or has it on screen ({ on: false }).
+    // ---- What time is it here? Cooldowns and timers are times of this clock ----
+    31: (client: Client, msg: { at: number }) => client.send("clock", { at: msg?.at, time: Date.now() }),
+
+    30: (client: Client, msg: any) => {
+      const player = this.state.players.get(client.sessionId);
+      const on = !!msg?.on;
+      if (!player || on === player.loadingUntil > 0) return;
+      // A client that never answers is safe for a while, not for ever
+      player.loadingUntil = on ? Date.now() + LOADING_MS : 0;
+      player.invincibleUntil = Date.now() + (on ? LOADING_MS : 1500);
+      // What it saw on the last map must not raise enemies on this one
+      if (on) this.viewports.delete(client.sessionId);
+      else if (player.currentMapId === this.mapId && this.state.enemies.size === 0) this.state.spawnGraceUntil = Math.max(this.state.spawnGraceUntil, Date.now() + 3000);
     },
   };
 
@@ -1907,6 +1922,8 @@ export class GameRoom extends Room {
     // but we call die() so the existing XP-loss behaviour stays).
     player.die();
     player.freshLoadout();
+    this.shopSystem.forget(player.sessionId);
+    this.atExitSince.delete(player.sessionId);
     // Re-apply room-level bonuses so the player keeps map-stat
     // modifiers + active map modifiers when they re-enter the gameplay
     // map (freshLoadout zeroes damageMultiplier etc.).
@@ -2134,6 +2151,8 @@ export class GameRoom extends Room {
       this.mapStatPickersOpen = Math.max(0, this.mapStatPickersOpen - 1);
     }
     this.state.players.delete(client.sessionId);
+    this.shopSystem.forget(client.sessionId);
+    this.atExitSince.delete(client.sessionId);
     this.viewports.delete(client.sessionId);
     // A disconnect can empty the gameplay map -> run over.
     this.endRunIfNeeded();

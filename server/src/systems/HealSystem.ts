@@ -4,9 +4,9 @@
  * Handles the heal skill for both players and enemies.
  *
  * Heal is ALWAYS percentage-of-max-HP based:
- * - L1-5: Self-only heal, recharged by kills (4/4/3/3/3 kills per use).
- * - L6-10: Time-cooldown based. Gains range — heals all players AND
- *          enemies in a radius that grows with level.
+ * - L1-5: Self-only heal.
+ * - L6-10: Gains range — heals all players AND enemies in a radius that
+ *          grows with level.
  *
  * VFX is synced via the SkillCast collection (skillId = "heal").
  * The client renders a green flash for self-heal or a green circle for AoE.

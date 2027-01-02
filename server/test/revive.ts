@@ -34,7 +34,9 @@ function start(size: number) {
   console.log = print;
   return { room, ps, say, tick: () => room.fixedTick(1000 / 60), wait };
 }
-const fall = (p: Player) => { p.invincibleUntil = 0; p.takeDamage(1e6); };
+/** One hit never kills from full health: three do. */
+const hits = (p: Player, damage: number) => { for (let i = 0; i < 3; i++) p.takeDamage(damage); };
+const fall = (p: Player) => { p.invincibleUntil = 0; hits(p, 1e6); };
 const quietly = <T>(run: () => T): T => { console.log = () => {}; const r = run(); console.log = print; return r; };
 
 quietly(() => 0);
@@ -73,7 +75,7 @@ quietly(() => 0);
   check("safe for a moment", a.takeDamage(500) === 0);
   fall(a); tick(); say(1, 24);
   check("no limit on revives", a.knocked && a.aegis > 0);
-  a.takeDamage(1e5); quietly(tick);
+  hits(a, 1e5); quietly(tick);
   check("the Aegis broke: dead for good", a.currentMapId === "lobby" && !a.knocked && b.currentMapId !== "lobby");
 }
 {
@@ -82,7 +84,7 @@ quietly(() => 0);
   check("the helper falls too, but the Aegis is still up", a.knocked && b.knocked);
   wait(REVIVE.SECONDS + 0.1); b.x = a.x; say(0, 24);
   check("so they can help each other", !a.isDead && b.aegis > 0);
-  fall(a); b.takeDamage(1e5); quietly(tick);
+  fall(a); hits(b, 1e5); quietly(tick);
   check("nobody left to help: the run is over", a.currentMapId === "lobby" && b.currentMapId === "lobby" && !room.state.runInProgress);
 }
 {

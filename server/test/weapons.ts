@@ -90,19 +90,7 @@ const lost = (e: { maxHealth: number; currentHealth: number }) => Math.round(e.m
   const hurt = lost(p);
   check("without the shield the bolt hits", hurt > 0, hurt);
   shoot(); run(0.05); cast(); run(1.2);
-  check("bash: the bolt flies back and hits the shooter", lost(p) === hurt && lost(e) > 0, `${lost(e)} to the shooter`);
-  p.slotCooldownRemaining[0] = 0;
-  const before = lost(e);
-  e.x = p.x + 150;
-  room.slamSystem.castSlam("foe0", "enemy", p.x + 115, p.y, Math.PI, 1, 100);
-  run(0.1); cast();
-  const back = [...s.slams.values()][0] as any;
-  check("bash: a slam turns around too", back.faction === "player" && Math.abs(back.angle) < 0.01, back.faction);
-  run(1);
-  check("and hits whoever sent it", lost(p) === hurt && lost(e) > before);
-  p.slotCooldownRemaining[0] = 0;
-  shoot(); run(0.05); cast(Math.PI); run(0.5);
-  check("bash: a bolt from behind the shield still hits", lost(p) > hurt);
+  check("bash: a bolt flies on through the blow, nothing goes back", lost(p) === hurt * 2 && !lost(e), lost(p));
 }
 {
   const { p, foe, cast, run, input } = arena("bash", 6);
@@ -147,15 +135,20 @@ const lost = (e: { maxHealth: number; currentHealth: number }) => Math.round(e.m
 {
   const { room, p, foe, run, s } = arena();
   const e = foe(200, 0, "necron");
-  check("necron: bolter, servo laser and pulse from level 1", e.skillPool.join() === "bolter,servo,pulse");
+  const old = new Enemy(); old.init("necron", 30);
+  check("necron: bolter and pulse, never the servo laser", e.skillPool.join() === "bolter,pulse" && old.skillPool.join() === "bolter,pulse" && !e.servo);
+  e.makeElite();
+  check("elite necron: the servo laser too", e.skillPool.join() === "bolter,pulse,servo" && e.servo && e.skillLevels.get("servo" as any) === 1);
+  const orck = new Enemy(); orck.init("orck", 10); orck.makeElite();
+  check("other elites: no servo laser", !orck.skillPool.includes("servo" as any) && !orck.servo);
   room.enemySystem.useSkill(e, "servo", p);
-  check("necron: six constructs", s.servos.get("foe0")?.count === 6);
+  check("elite necron: six constructs", s.servos.get("foe0")?.count === 6);
   run(2);
   const hit = lost(p);
-  check("necron: burns the player", hit > 300 && hit < 700, hit);
+  check("elite necron: burns the player", hit > 300 && hit < 700, hit);
   e.startCooldown("servo" as any); room.enemySystem.useSkill(e, "servo", p);
   run(SERVO.ENEMY_GATHER_SECONDS / 2); p.x -= 400; run(2);
-  check("necron: running out of reach saves the player", lost(p) === hit);
+  check("elite necron: running out of reach saves the player", lost(p) === hit);
 }
 {
   const { room, p, foe, run, s } = arena();
@@ -168,7 +161,8 @@ const lost = (e: { maxHealth: number; currentHealth: number }) => Math.round(e.m
   room.projectileSystem.castBolter("p0", "player", p.x + 5, p.y, 0, 100, 1, 1);
   const before = lost(p);
   room.enemySystem.useSkill(e, "bash", p);
-  check("chaos marine: its shield turns the player's bolts around", ([...s.projectiles.values()][0] as any).faction === "enemy" && lost(p) > before);
+  check("chaos marine: its shield does not turn the player's bolts around", ([...s.projectiles.values()][0] as any).faction === "player");
+  check("chaos marine: the blow itself hurts", lost(p) > before);
   const c = foe(190, 0, "chaos", 1);
   c.skillLevels.set("bash" as any, 6);
   room.enemySystem.useSkill(c, "bash", p);
@@ -178,12 +172,16 @@ const lost = (e: { maxHealth: number; currentHealth: number }) => Math.round(e.m
 }
 {
   const { room, p, run, s } = arena();
-  for (const [i, t] of (["chaos", "necron", "chaos", "necron"] as const).entries()) room.enemySystem.spawn(t, p.x + 120 + i * 50, p.y + (i - 1.5) * 20, 12);
-  Math.random = () => 0.5;
+  Math.random = () => 0.5; // before they spawn: their skills are rolled too
+  for (const [i, t] of (["chaos", "necron", "chaos", "necron"] as const).entries()) ahead += 5, room.enemySystem.spawn(t, p.x + 120 + i * 50, p.y + (i - 1.5) * 20, 12);
+  [...s.enemies.values()].filter((e: any) => e.typeId === "necron")[0].makeElite(); // the other one must do without
+  const burning = new Set<string>();
+  s.enemies.forEach((e: any) => (e.maxHealth = e.currentHealth = 1e6)); // the Necrons shoot the marines in the back
   const seen = new Set<string>();
   let n = 0;
-  run(30, () => { if (n++ === 900) for (const e of s.enemies.values()) if (e.typeId === "necron") { p.x = e.x + 40; p.y = e.y; } s.skillCasts.forEach((c: any) => seen.add(c.skillId)); if (s.servos.size) seen.add("servo"); if (s.projectiles.size) seen.add("shots"); });
+  run(30, () => { if (n++ === 900) for (const e of s.enemies.values()) if (e.typeId === "necron") { p.x = e.x + 40; p.y = e.y; } s.skillCasts.forEach((c: any) => seen.add(c.skillId)); if (s.servos.size) seen.add("servo"); s.servos.forEach((_: any, id: string) => burning.add(id)); if (s.projectiles.size) seen.add("shots"); });
   check("left alone for 30 s, they use all of it", ["sword", "bash", "servo", "pulse", "shots"].every((k) => seen.has(k)), [...seen].join(" "));
+  check("only the elite necron burns with servos", [...burning].every((id) => s.enemies.get(id)?.isElite), [...burning].join());
 }
 print(failed ? `${failed} FAILED` : "all passed");
 process.exit(failed ? 1 : 0);

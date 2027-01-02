@@ -41,6 +41,8 @@ export type SkillId =
   | "bash"
   | "servo";
 
+import type { BossId } from "./bosses";
+
 /** Enemy type identifier. */
 export type EnemyTypeId =
   | "tyranid"
@@ -49,7 +51,8 @@ export type EnemyTypeId =
   | "mechanicus"
   | "caster"
   | "chaos"
-  | "necron";
+  | "necron"
+  | BossId;
 
 export interface EnemyBaseConfig {
   /** Display title. */
@@ -83,6 +86,8 @@ export interface EnemyBaseConfig {
    * level 5-9 => [slam, claw]. Index 0 is the primary skill.
    */
   potentialSkills: SkillId[];
+  /** Skills only its elites have, on top of the others. */
+  eliteSkills?: SkillId[];
   /** How many of them it knows at level 1. Default 1. */
   startSkills?: number;
   /**
@@ -106,7 +111,58 @@ export interface EnemyTypeConfig extends EnemyBaseConfig {
   id: EnemyTypeId;
 }
 
+/** Shared by the bosses. Their moves and pace are in bosses.ts, so they have no cooldowns here. */
+const BOSS_BASE = {
+  defence: 0.05,
+  critRate: 0.05,
+  critDamage: 1.5,
+  collisionRadius: 16,
+  hitboxW: 32,
+  hitboxH: 46,
+  skillCooldown: {},
+  growth: { maxHealth: 0, moveSpeed: 0, attack: 0 },
+};
+
 export const ENEMY_STATS: Record<EnemyTypeId, EnemyTypeConfig> = {
+  magos: {
+    ...BOSS_BASE,
+    id: "magos",
+    title: "Magos Vharn",
+    description: "A tech-priest who took himself apart and liked the result. Lightning is his sermon.",
+    maxHealth: 3600,
+    moveSpeed: 48,
+    attack: 90,
+    shield: 400,
+    potentialSkills: ["shock", "bolter", "dash", "pulse"],
+    startSkills: 4,
+    xpReward: 2500,
+  },
+  overlord: {
+    ...BOSS_BASE,
+    id: "overlord",
+    title: "Overlord Szareth",
+    description: "Lord of the tomb below the Breach. Its constructs burn whoever woke it.",
+    maxHealth: 4200,
+    moveSpeed: 42,
+    attack: 100,
+    shield: 600,
+    potentialSkills: ["servo", "bolter", "shock", "pulse"],
+    startSkills: 4,
+    xpReward: 2800,
+  },
+  bloodsworn: {
+    ...BOSS_BASE,
+    id: "bloodsworn",
+    title: "Khar the Bloodsworn",
+    description: "A champion of Chaos who wears three bodies, each worse than the last.",
+    maxHealth: 6800,
+    moveSpeed: 62,
+    attack: 100,
+    shield: 500,
+    potentialSkills: ["sword", "bash", "slam", "pulse", "bolter"],
+    startSkills: 5,
+    xpReward: 5000,
+  },
   tyranid: {
     id: "tyranid",
     title: "Tyranid",
@@ -242,7 +298,7 @@ export const ENEMY_STATS: Record<EnemyTypeId, EnemyTypeConfig> = {
     id: "chaos",
     title: "Chaos Marine",
     description:
-      "A traitor in spiked black plate. Cuts with a daemon blade and turns shots around with its shield.",
+      "A traitor in spiked black plate. Cuts with a daemon blade and strikes with its shield.",
     maxHealth: 420,
     moveSpeed: 55,
     attack: 30,
@@ -263,7 +319,7 @@ export const ENEMY_STATS: Record<EnemyTypeId, EnemyTypeConfig> = {
     id: "necron",
     title: "Necron Warrior",
     description:
-      "Living metal, woken from the tomb. Six constructs circle it and burn whoever comes into their reach.",
+      "Living metal, woken from the tomb. Six constructs circle its elites and burn whoever comes into their reach.",
     maxHealth: 216,
     moveSpeed: 35,
     attack: 150,
@@ -273,8 +329,9 @@ export const ENEMY_STATS: Record<EnemyTypeId, EnemyTypeConfig> = {
     collisionRadius: 10,
     hitboxW: 14,
     hitboxH: 20,
-    potentialSkills: ["bolter", "servo", "pulse"],
-    startSkills: 3,
+    potentialSkills: ["bolter", "pulse"],
+    eliteSkills: ["servo"],
+    startSkills: 2,
     aggroRadius: 700,
     skillCooldown: { bolter: 3.2, servo: 14.0, pulse: 8.0 },
     growth: { maxHealth: 70, moveSpeed: 0, attack: 10 },

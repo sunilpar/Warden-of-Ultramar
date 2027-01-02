@@ -40,6 +40,8 @@ export class Vortex extends Schema {
   pullForce: number = 120;
   /** Explosion damage (0 if no explosion). */
   explosionDamage: number = 0;
+  /** What a teammate standing in a player's explosion takes: it does not grow with attack. */
+  friendlyDamage: number = 0;
   /** Whether this vortex has an explosion phase. */
   hasExplosion: boolean = false;
   /** How long the "explode" phase lingers (client VFX time), seconds. */

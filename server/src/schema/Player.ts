@@ -47,6 +47,9 @@ import {
 
 import type { Charge } from "../systems/BashSystem";
 
+/** What map stats add: shares on top, but a factor for health. */
+const NO_GAINS = { damage: 0, speed: 0, critRate: 0, critDamage: 0, defence: 0, health: 1 };
+
 export interface InputData {
   left: boolean;
   right: boolean;
@@ -130,6 +133,12 @@ export class Player extends Schema {
   /** Transient flat cooldown reduction (0..0.6) added by active map stats.
    *  Cleared every map transition; read by slotCooldownReduction(). */
   mapCooldownReduction: number = 0;
+  /** What the map stats in effect have added, to take it off again exactly. See setMapGains(). */
+  private gains = { ...NO_GAINS };
+  /** From the modifiers of the map itself ("everything 30% faster"). */
+  mapSpeed: number = 1;
+  /** Stats no further point can raise, by id with spaces between. The character screens read it. */
+  @type("string") capped: string = "";
 
   // ---- Shock status (synced) ----
   /** Server timestamp (ms) until which the player is shocked (takes more damage, slowed). */
@@ -145,6 +154,8 @@ export class Player extends Schema {
   @type("number") xpToLevelUp: number = PLAYER_STATS.LEVELING.LEVEL_1_XP;
   /** Unspent skill points (1 per level-up). Spend on stat or card upgrades. */
   @type("number") skillPoints: number = 0;
+  /** Spent in the shop. Lasts from map to map, like cards and levels, until the run ends. */
+  @type("number") gold: number = 0;
 
   // ---- Base stats (NOT synced — server-authoritative source of truth) ----
   /** Permanent base move speed before debuffs/buffs. */
@@ -196,8 +207,6 @@ export class Player extends Schema {
    * skill each run their own cooldown, mods, and cast level.
    */
   @type(["number"]) slotCooldownEndsAt = new ArraySchema<number>();
-  /** Per-slot heal kill charges (kill-charged heal cards, L1-5). */
-  @type(["number"]) slotHealKills = new ArraySchema<number>();
 
   /** Server timestamp (ms) until which the player flashes white (hit feedback). */
   @type("number") hitFlashUntil: number = 0;
@@ -226,6 +235,8 @@ export class Player extends Schema {
   /** Running behind the shield, before the bash. */
   @type("boolean") charging: boolean = false;
   charge: Charge | null = null;
+  /** Their screen still loads the map: until then nobody sees or hurts them. */
+  loadingUntil: number = 0;
   /** Knocked: dead for good at this time, unless an Aegis is up by then. */
   @type("number") downUntil: number = 0;
 
@@ -299,7 +310,6 @@ export class Player extends Schema {
     for (let i = 0; i < NUM_CARD_SLOTS; i++) {
       this.equippedSlots.push(new CardInstance());
       this.slotCooldownEndsAt.push(0);
-      this.slotHealKills.push(0);
     }
     for (let i = 0; i < NUM_INVENTORY_SLOTS; i++) {
       this.inventorySlots.push(new CardInstance());
@@ -325,11 +335,15 @@ export class Player extends Schema {
     this.currentXp = 0;
     this.xpToLevelUp = PLAYER_STATS.LEVELING.LEVEL_1_XP;
     this.skillPoints = 0;
+    this.gold = 0;
+    this.gains = { ...NO_GAINS };
+    this.mapSpeed = 1;
+    this.capped = "";
     // Reset transient multipliers
     this.speedMultiplier = 1.0;
     this.damageMultiplier = 1.0;
     this.incomingDamageMultiplier = 1.0;
-    // Reset per-slot cooldowns + heal charges
+    // Reset per-slot cooldowns
     this.resetSlotCooldowns();
     // Default shield: stat level 1 (controls amount), card level 1 (controls recovery)
     this.shieldStatLevel = 1;
@@ -423,7 +437,50 @@ export class Player extends Schema {
     let speed = this.speedMultiplier;
     // Shock slows movement by 50%.
     if (Date.now() < this.shockUntil) speed *= 0.5;
-    this.moveSpeed = this.baseMoveSpeed * speed;
+    this.moveSpeed = this.baseMoveSpeed * speed * this.mapSpeed;
+  }
+
+  /** Replace what the map stats add to this player. Level and points are never touched. */
+  setMapGains(next: Partial<typeof NO_GAINS>): void {
+    const [old, now] = [this.gains, { ...NO_GAINS, ...next }];
+    this.damageMultiplier += now.damage - old.damage;
+    this.speedMultiplier += now.speed - old.speed;
+    this.critRate += now.critRate - old.critRate;
+    this.critDamage += now.critDamage - old.critDamage;
+    this.defence += now.defence - old.defence;
+    const ratio = now.health / old.health;
+    if (ratio !== 1) {
+      this.maxHealth = Math.round(this.maxHealth * ratio);
+      if (!this.isDead) this.currentHealth = Math.min(this.maxHealth, Math.max(1, Math.round(this.currentHealth * ratio)));
+    }
+    this.gains = now;
+    this.recalcDerivedStats();
+  }
+
+  /** More health of the player's own. A map bonus counts for it too. */
+  private addHealth(amount: number): void {
+    const more = Math.round(amount * this.gains.health);
+    this.maxHealth += more;
+    if (!this.isDead) this.currentHealth += more;
+  }
+
+  /** Spend one skill point on a stat. False, and nothing spent, when it is at its cap or unknown. */
+  raiseStat(stat: string): boolean {
+    const { POINTS, POINT_CAPS } = PLAYER_STATS;
+    if (this.skillPoints < 1 || !Object.hasOwn(POINTS, stat) || this.capped.split(" ").includes(stat)) return false;
+    if (stat === "health") this.addHealth(POINTS.health);
+    else if (stat === "attack") this.attack += POINTS.attack;
+    else if (stat === "critRate") this.critRate += POINTS.critRate;
+    else if (stat === "critDamage") this.critDamage += POINTS.critDamage;
+    else if (stat === "defence") this.defence = Math.min(POINT_CAPS.defence, this.defence - this.gains.defence + POINTS.defence) + this.gains.defence;
+    else if (stat === "moveSpeed") this.speedMultiplier = Math.min(POINT_CAPS.moveSpeed / this.baseMoveSpeed, this.speedMultiplier - this.gains.speed + POINTS.moveSpeed) + this.gains.speed;
+    this.skillPoints--;
+    this.recalcDerivedStats();
+    const full = [];
+    if (this.defence - this.gains.defence >= POINT_CAPS.defence - 1e-6) full.push("defence");
+    if (this.baseMoveSpeed * (this.speedMultiplier - this.gains.speed) >= POINT_CAPS.moveSpeed - 1e-6) full.push("moveSpeed");
+    this.capped = full.join(" ");
+    return true;
   }
 
   // ============================================================
@@ -441,16 +498,16 @@ export class Player extends Schema {
   ): number {
     if (this.knocked) return this.hitAegis(rawDamage, isCrit);
     if (Date.now() < this.invincibleUntil) return 0;
-    // Defence reduces incoming damage. Crits bypass only 50% of defence.
+    // Defence reduces incoming damage, that of crits too.
     // Shock reduces defence by 20% (can go negative = bonus damage).
-    // Card bonus (inc_defence) adds on top of the base defence, capped at 0.95.
+    // Card bonus (inc_defence) adds on top of the base defence, capped.
     const isShocked = Date.now() < this.shockUntil;
     const shockMod = isShocked ? -0.2 : 0.0;
-    const baseDefence = Math.min(0.95, this.defence + this.cardDefenceBonus());
-    const effectiveDefence =
-      (isCrit ? baseDefence * 0.5 : baseDefence) + shockMod;
-    const mitigated = rawDamage * (1.0 - effectiveDefence);
-    let dmg = mitigated * this.incomingDamageMultiplier;
+    const { MAX_DEFENCE, MAX_HIT } = PLAYER_STATS.COMBAT;
+    const effectiveDefence = Math.min(MAX_DEFENCE, this.defence + this.cardDefenceBonus()) + shockMod;
+    // Nobody goes from full to dead in one hit, whatever the level
+    const finalDmg = Math.min(rawDamage * (1.0 - effectiveDefence) * this.incomingDamageMultiplier, (this.maxHealth + this.maxShield) * MAX_HIT);
+    let dmg = finalDmg;
     let shielded = false;
     let totalShieldAbsorbed = 0;
     // Shield absorbs first.
@@ -488,7 +545,6 @@ export class Player extends Schema {
     this.hitFlashUntil = Math.max(this.hitFlashUntil, now + fbMs);
     // Hit-stun removed — only flash, no movement freeze.
     // Record last hit for client-side damage numbers.
-    const finalDmg = mitigated * this.incomingDamageMultiplier;
     this.lastHitDamage = Math.round(finalDmg);
     this.lastHitCrit = isCrit;
     this.lastHitShielded = shielded;
@@ -512,6 +568,7 @@ export class Player extends Schema {
 
   /** Whether enemies go for this player: on their feet, or kneeling under an Aegis. */
   get isTarget(): boolean {
+    if (Date.now() < this.loadingUntil) return false;
     return !this.isDead || this.aegis > 0;
   }
 
@@ -579,7 +636,7 @@ export class Player extends Schema {
     this.level += 1;
     this.skillPoints += 1;
     const g = PLAYER_STATS.LEVELING.GROWTH;
-    this.maxHealth += g.MAX_HEALTH;
+    this.addHealth(g.MAX_HEALTH);
     this.attack += g.ATTACK;
     this.critRate += g.CRIT_RATE;
     this.critDamage += g.CRIT_DAMAGE;
@@ -739,13 +796,12 @@ export class Player extends Schema {
     this.recomputeShield();
   }
 
-  /** Move slot cooldown + heal-kill counters from index a to index b. */
+  /** Move the slot cooldown from index a to index b. */
   private moveSlotCooldown(a: number, b: number): void {
     this.slotCooldownEndsAt[b] = this.slotCooldownEndsAt[a] ?? 0;
-    this.slotHealKills[b] = this.slotHealKills[a] ?? 0;
   }
 
-  /** Shift slot cooldowns/heal-kills [from, to] one step in `dir`. */
+  /** Shift slot cooldowns [from, to] one step in `dir`. */
   private shiftSlotCooldowns(from: number, to: number, dir: 1 | -1): void {
     if (dir === 1) {
       for (let i = to; i >= from; i--) this.moveSlotCooldown(i, i + 1);
@@ -904,7 +960,6 @@ export class Player extends Schema {
     if (!card) return false;
     // Save the dragged card's counters BEFORE the shift overwrites them.
     const cdFrom = this.slotCooldownEndsAt[from] ?? 0;
-    const killsFrom = this.slotHealKills[from] ?? 0;
     if (from < to) {
       // shift the block between (from, to] one slot LEFT
       for (let i = from; i < to; i++) {
@@ -920,7 +975,6 @@ export class Player extends Schema {
     }
     this.equippedSlots[to] = card;
     this.slotCooldownEndsAt[to] = cdFrom;
-    this.slotHealKills[to] = killsFrom;
     this.onSlotsChanged();
     return true;
   }
@@ -1010,26 +1064,16 @@ export class Player extends Schema {
     this.recomputeSkillLevels();
   }
 
-  /** Kill threshold for a kill-charged heal card (L1-2: 4, L3-5: 3). */
-  healKillThreshold(level: number): number {
-    return level <= 2 ? 4 : 3;
-  }
-
-  /**
-   * True if slot i is ready: its cooldown has elapsed AND (for a
-   * kill-charged heal card) its kill charge is full. Slots are fully
-   * independent — a shock on cooldown in slot 0 never blocks the shock
-   * in slot 1.
-   */
+  /** True if slot i has cooled down. Slots are independent: a shock in slot 0 never blocks the one in slot 1. */
   isSlotReady(i: number): boolean {
     if (i < 0 || i >= NUM_CARD_SLOTS) return false;
-    if ((this.slotCooldownRemaining[i] ?? 0) > 0) return false;
-    const c = this.equippedSlots[i];
-    if (c && c.skill === "heal" && c.level < SKILL_DEFS.heal.aoeUnlockLevel) {
-      return (this.slotHealKills[i] ?? 0) >= this.healKillThreshold(c.level);
-    }
-    return true;
+    return (this.slotCooldownRemaining[i] ?? 0) <= 0;
   }
+
+  /** Casts asked for just before their slot was ready. */
+  queued: (() => void)[] = [];
+  /** Seconds until slot i is ready. */
+  slotWait(i: number): number { return this.slotCooldownRemaining[i] ?? 0; }
 
   /** Put slot i on cooldown (seconds). Stamps the synced end-time for
    *  the HUD fill. Only THIS slot is affected. */
@@ -1042,25 +1086,6 @@ export class Player extends Schema {
     this.slotCooldownEndsAt[i] = Date.now() + reduced * 1000;
   }
 
-  /** Consume a kill-charged heal's charge in slot i. */
-  consumeHealCharge(i: number): void {
-    if (i < 0 || i >= NUM_CARD_SLOTS) return;
-    this.slotHealKills[i] = 0;
-  }
-
-  /** Register a kill: charges every kill-charged heal card that is not
-   *  full yet (each slot charges independently from the same kills). */
-  addHealKill(): void {
-    for (let i = 0; i < NUM_CARD_SLOTS; i++) {
-      const c = this.equippedSlots[i];
-      if (!c || c.skill !== "heal") continue;
-      if (c.level >= SKILL_DEFS.heal.aoeUnlockLevel) continue; // cd-based
-      const threshold = this.healKillThreshold(c.level);
-      const kills = this.slotHealKills[i] ?? 0;
-      if (kills < threshold) this.slotHealKills[i] = kills + 1;
-    }
-  }
-
   /** Advance every slot cooldown by dt seconds (clamped at 0). */
   tickSlotCooldowns(dt: number): void {
     for (let i = 0; i < NUM_CARD_SLOTS; i++) {
@@ -1069,12 +1094,12 @@ export class Player extends Schema {
     }
   }
 
-  /** Reset all slot cooldowns + heal charges (spawn / respawn). */
+  /** Reset all slot cooldowns (spawn / respawn). */
   resetSlotCooldowns(): void {
+    this.queued = [];
     for (let i = 0; i < NUM_CARD_SLOTS; i++) {
       this.slotCooldownRemaining[i] = 0;
       this.slotCooldownEndsAt[i] = 0;
-      this.slotHealKills[i] = 0;
     }
   }
 

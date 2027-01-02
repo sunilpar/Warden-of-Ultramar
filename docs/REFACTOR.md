@@ -1,5 +1,7 @@
 # Refactor and optimisation
 
+> Written for the Phaser client, which was removed on 2 January 2027. What it says about `client/` is history; the parts about the server still hold.
+
 Context for the planned refactor of the whole codebase. Nothing here has been started. The numbers come from the real game, measured on 31 December 2026.
 
 ## Goal and limits

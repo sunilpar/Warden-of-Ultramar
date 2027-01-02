@@ -1,17 +1,17 @@
 # Warden of Ultramar
 
-Co-op top-down action RPG. Phaser + TypeScript client, Colyseus server, maps made in Tiled, sprites made in Aseprite. The server decides everything; the client draws it.
+Co-op top-down action RPG. Three.js + TypeScript client, Colyseus server, sprites made in Aseprite. The server decides everything; the client draws it.
 
 ## Read first
 
 | Topic | File |
 |---|---|
 | Cards, skills, enemies, loot, map stats, known bugs | [docs/MECHANICS.md](docs/MECHANICS.md) |
-| Target art style, engine decision, graphics roadmap | [docs/GRAPHICS.md](docs/GRAPHICS.md) |
+| Art style; the rest is history of the removed Phaser client | [docs/GRAPHICS.md](docs/GRAPHICS.md) |
 | Tiled and Aseprite rules and commands | [docs/ART_PIPELINE.md](docs/ART_PIPELINE.md) |
-| Planned refactor: measurements, target layout, order of work | [docs/REFACTOR.md](docs/REFACTOR.md) |
-| Three.js client: style rules, renderer, assets to draw | [docs/THREE_CLIENT.md](docs/THREE_CLIENT.md) |
-| Rendering sandbox for the inked look | [labs/ink](labs/ink) |
+| Planned refactor. Its client half is about the removed Phaser client | [docs/REFACTOR.md](docs/REFACTOR.md) |
+| The client: controls, style rules, renderer, assets to draw | [docs/THREE_CLIENT.md](docs/THREE_CLIENT.md) |
+| Old Phaser sandbox for the inked look, on its own | [labs/ink](labs/ink) |
 
 Older notes, still useful but partly out of date: [understanding.md](understanding.md) (long code walkthrough; its scene flow and message numbers are old) and [borderlandGraphics.md](borderlandGraphics.md) (art principles; its Phaser 3 pipeline advice is replaced by docs/GRAPHICS.md). If they disagree with the code or `docs/`, they are wrong.
 
@@ -22,20 +22,23 @@ Run `npm install` in each folder first.
 | Folder | Command | Purpose |
 |---|---|---|
 | `server/` | `npm start` | Game server on port 2567 |
-| `client/` | `npm start` | Vite dev server for the frontend set by `FRONTEND` in the root `.env`: `phaser` (default) or `three` |
-| `client/` | `npx tsc --noEmit` | Type check. One known error: `resolution` in `src/index.ts` |
+| `client/` | `npm start` | Vite dev server on port 1234 |
 | `server/` | `npx tsc --noEmit` | Type check, clean |
 | `server/` | `npx tsx test/slots_smoke.ts` | Card slot checks. 2 of 20 fail: they expect old flat mod values |
 | `server/` | `npx tsx test/known_issues.ts` | Shows which known gameplay bugs are still open |
 | `server/` | `npx tsx test/party.ts` | Checks party scaling, chests, elite loot, rarity odds and skill damage |
 | `server/` | `npx tsx test/revive.ts` | Checks knocked players and the revive dome |
 | `server/` | `npx tsx test/weapons.ts` | Checks sword slash, shield bash and servo laser, for players and enemies |
-| `client-three/` | `npm run typecheck` | Type check, clean |
-| `client-three/` | `npm run figures -- player --pack` | Pack a character after editing `art-src/*.aseprite`. **Without `--pack` it redraws and overwrites hand edits** |
-| `client-three/` | `npm run maps` | Rebuild the painted maps for client and server |
-| `client-three/` | `npm run lobby`, `npm run cards`, `npm run art` | Redraw the lobby with its walls and the loading picture, the card sheet, the map 2 tiles. `npm run cards -- --pack` only packs `art-src/cards.aseprite`; without it hand edits are overwritten |
-| `client-three/` | `npm run bench` | Look for stutter: plays the demo by itself and prints the slowest frames |
-| `client-three/` | `npm run host` | Build and serve it for phones and other PCs |
+| `server/` | `npx tsx test/stats.ts` | Checks skill points and their caps, map bonuses, and enemy hits at level 150 |
+| `server/` | `npx tsx test/loot.ts` | Checks which stats each card rolls and how often, chest and shop loot, gold and its sharing |
+| `server/` | `npx tsx test/crossing.ts` | Checks dashes and shield runs over lava, water and rock, and the peace while a map loads |
+| `server/` | `npx tsx test/bosses.ts` | Plays every boss from stage to chest; also shop, elites and map bonuses |
+| `client/` | `npm run typecheck` | Type check, clean |
+| `client/` | `npm run figures -- player --pack` | Pack a character after editing `art-src/*.aseprite`. **Without `--pack` it redraws and overwrites hand edits** |
+| `client/` | `npm run maps` | Rebuild the painted maps for client and server |
+| `client/` | `npm run lobby`, `npm run cards`, `npm run art` | Redraw the lobby with its walls and the loading picture, the card sheet, the map 2 tiles. `npm run cards -- --pack` only packs `art-src/cards.aseprite`; without it hand edits are overwritten |
+| `client/` | `npm run bench` | Look for stutter: plays the demo by itself and prints the slowest frames |
+| `client/` | `npm run host` | Build and serve it for phones and other PCs |
 | root | `lan.ps1`, `lan.ps1 -Wsl` | Open port 1234 to the LAN, as administrator. See docs/THREE_CLIENT.md |
 | `labs/ink/` | `npm start` | Style sandbox on port 1240 |
 
@@ -46,12 +49,13 @@ Run `npm install` in each folder first.
 - `server/src/rooms/GameRoom.ts`: the only room. Messages, the 60 Hz tick, map changes, death.
 - `server/src/systems/`: one file per mechanic (enemies, projectiles, claw, slam, pulse, vortex, loot...).
 - `server/src/config/`: all balance numbers.
-- `server/src/config/loadout.ts`: starter cards. The Three client's lobby lets the player pick five.
-- `server/src/config/chests.ts`, `systems/ChestSystem.ts`: guarded chests. Only the Three client draws them.
+- `server/src/config/loadout.ts`: starter cards. The lobby lets the player pick five.
+- `server/src/config/chests.ts`, `systems/ChestSystem.ts`: guarded chests.
+- `server/src/config/bosses.ts`, `systems/BossSystem.ts`: bosses and their stages. `config/shop.ts`, `systems/ShopSystem.ts`: the shop at the exit. Only on the painted maps.
+- `server/src/config/desirable.ts`: which stats each card can roll, best first. `config/gold.ts`, `systems/GoldSystem.ts`: gold, card values and prices.
 - `server/src/schema/`: state synced to clients. A field without `@type` never reaches the client.
-- `client/src/scenes/GameScene.ts`: gameplay scene. `LobbyScene.ts` opens the connection and hands it over.
-- `client-three/`: Three.js frontend with its own painted maps, looping cinder -> breach -> cinder. It imports maps, movement, prediction and card data from `client/src`, and skill numbers from `server/src/config`, so changes there affect both. `?demo` runs it without a server.
-- `client/src/systems/`: prediction, sprite updates, input. `client/src/vfx/`: effects. `client/src/ui/`: HUD and screens.
+- `client/`: Three.js, painted maps looping cinder -> breach -> macragge -> cinder. It reads skill numbers from `server/src/config`, so changes there also change the texts. `?demo` runs it without a server.
+- `client/src/main.ts`: input, the frame loop and prediction. `net/`: connection and server clock. `game/`: what is in the world. `render/`: shaders and effects. `ui/`: HUD and windows. `maps/` and `config/`: map data, movement and card texts.
 
 ## Rules
 
@@ -61,8 +65,8 @@ Run `npm install` in each folder first.
 4. **`skillDefs.ts`, `cardMods.ts` and `modifiers.ts` exist on both sides but are not copies.** The server file holds the rules. Changing a skill's shape or range usually means changing the client file too, or the drawn effect will not match the hit area.
 5. **Visuals must not change gameplay.** Outlines, sprite size, hit-stop and screen shake are client-only. Never derive a hitbox from art.
 6. **Attach filters to a layer or camera, never to each sprite.** Measured: 10 times slower at 80 sprites.
-7. **Do not add to the 2,000-line files if avoidable.** Put new mechanics in `systems/` and new effects in `vfx/`.
-8. `server/build/` is old output and `SceneSelector.ts`, `client/src/config/skills.ts`, `client/src/maps/mapData.ts` and `GameScene.ts.bak` look unused. Do not edit them expecting an effect.
+7. **Do not add to the 2,000-line files if avoidable.** Put new mechanics in `systems/` and new effects in the client's `game/` or `render/`.
+8. `server/build/` is old output and `GameScene.ts.bak` is a leftover of the Phaser client. Do not edit them expecting an effect.
 
 ## Decisions
 
@@ -70,5 +74,5 @@ Run `npm install` in each folder first.
 - **Leave the known gameplay bugs alone.** The owner chose not to fix them. Keep their behaviour when moving code, and ask before changing balance.
 - **Next big task: refactor the whole codebase for performance and clarity.** Follow docs/REFACTOR.md. Not started.
 - Backend stays on Colyseus.
-- Frontend stays on Phaser. The graphics work targets Phaser 4; the game itself is still on Phaser 3.90 until the upgrade is approved.
+- Frontend is Three.js. The Phaser client was removed on 2 January 2027 at the owner's wish; do not bring it back.
 - Target look: inked comic, painted in the art itself, with shaders only for outline and light tone work.

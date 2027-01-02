@@ -27,7 +27,7 @@ export const SWORD = {
   WAVE_END: 0.2,
 };
 
-/** A blow with the shield. What flies at it turns around. From CHARGE_LEVEL, holding the skill runs first. */
+/** A blow with the shield. From CHARGE_LEVEL, holding the skill runs first. */
 export const BASH = {
   id: "bash" as const,
   cooldown: 3,
@@ -38,11 +38,7 @@ export const BASH = {
   hitFeedbackMs: 200,
   halfAngle: (lvl: number) => 0.8 + 0.03 * (level(lvl) - 1),
   range: (lvl: number) => 78 + 3 * (level(lvl) - 1),
-  /** After the blow the shield still turns shots around for this long. */
-  GUARD_SECONDS: 0.35,
-  /** A turned shot hits this much harder. */
-  reflect: (lvl: number) => 1 + 0.1 * (level(lvl) - 1),
-  /** Everything hit is thrown back this far, over this time. Elites stand firm. */
+  /** Everything hit is thrown back this far, over this time. Elites and bosses stand firm. */
   PUSH: 70,
   PUSH_SECONDS: 0.16,
   CHARGE_LEVEL: 5,

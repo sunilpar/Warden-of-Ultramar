@@ -8,8 +8,8 @@
  *       to compare cost), ?x=&y= (camera centre).
  */
 import Phaser from "phaser";
-import mapJson from "../../../client/src/maps/64Maps/BLmap1.json";
-import tilesetJson from "../../../client/src/maps/64Maps/BLtileshet1.json";
+import mapJson from "./maps/BLmap1.json";
+import tilesetJson from "./maps/BLtileshet1.json";
 import { Ink, inkRenderNodes, type InkOptions } from "./InkFilter";
 
 const query = new URLSearchParams(location.search);

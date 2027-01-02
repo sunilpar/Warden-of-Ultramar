@@ -17,6 +17,7 @@ import { Chest } from "./Chest";
 import { ShockCast } from "./ShockCast";
 import { ServoSwarm } from "./ServoSwarm";
 import { MapStat } from "./MapStat";
+import { Stage } from "./Stage";
 
 export class RoomState extends Schema {
   @type({ map: Player }) players = new MapSchema<Player>();
@@ -31,6 +32,8 @@ export class RoomState extends Schema {
   /** Cards dropped onto the map ground (loot-ready). */
   @type({ map: GroundCard }) groundCards = new MapSchema<GroundCard>();
   @type({ map: Chest }) chests = new MapSchema<Chest>();
+  /** Circles that bosses rise from. */
+  @type({ map: Stage }) stages = new MapSchema<Stage>();
   /** Enemy zones that have spawned. In the others enemies still wait: the minimap points at them. */
   @type(["number"]) zonesDone = new ArraySchema<number>();
   /**
@@ -50,15 +53,18 @@ export class RoomState extends Schema {
    *  (grace period after map start). 0 = spawning allowed. */
   @type("number") spawnGraceUntil: number = 0;
   /**
-   * Exit gate: false until this map's ELITE enemy has been killed.
+   * Exit gate: false until a boss or enough elites of this map are dead.
    * The exit transition is fully server-authoritative.
    */
   @type("boolean") exitUnlocked: boolean = false;
-  /** Kills on this map so far, and how many bring out the elite. */
+  /** Kills towards the next elite, and how many bring it out. */
   @type("number") eliteKills: number = 0;
   @type("number") eliteKillsNeeded: number = 0;
   /** True while this map's elite enemy is alive (client boss HUD). */
   @type("boolean") eliteAlive: boolean = false;
+  /** Elites killed on this map, and how many open the exit. */
+  @type("number") elitesKilled: number = 0;
+  @type("number") elitesToLeave: number = 0;
   /**
    * Map stats carried over from prior transitions (each one good+bad,
    * with a remaining duration in maps). The LootSystem + enemy/player

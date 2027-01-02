@@ -12,31 +12,16 @@
       "port": 2567
     },
     {
-      "name": "three",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": [
-        "--prefix",
-        "client-three",
-        "start",
-        "--",
-        "--no-open"
-      ],
-      "port": 1234
-    },
-    {
-      "name": "client (follows FRONTEND)",
+      "name": "client",
       "runtimeExecutable": "npm",
       "runtimeArgs": [
         "--prefix",
         "client",
         "start",
         "--",
-        "--no-open",
-        "--port",
-        "1235",
-        "--strictPort"
+        "--no-open"
       ],
-      "port": 1235
+      "port": 1234
     }
   ]
 }

@@ -1,87 +1,15 @@
 /**
  * Card Loot Configuration
  * =======================
- * Card modifiers, rarity tiers and drop rules.
+ * Rarity tiers and drop rules. Which stats a card can have, and which are wanted most, is in
+ * desirable.ts; how strong they roll is in lootTiers.ts.
  *
- * MOD MODEL
- * ---------
- * A card can hold up to 4 modifier slots:
- *   - 2 PREFIX slots (offensive stats)
- *   - 2 SUFFIX slots (defensive/utility stats)
- *   - UNIQUE effects occupy one prefix + one suffix slot conceptually but
- *     are stored as a single unique id (a unique card has NO other mods).
- *
- * Every mod declares which skills it can appear on (`appliesTo`) and a
- * tier value (tiers exist for future tuning; all values equal for now).
- *
- * Each mod id maps to an effect function in LootSystem - the single
- * place where the numeric effect is defined.
+ * A card's rarity is its number of stats: common 0, uncommon 1, rare 2, epic 3, legendary 4.
+ * A unique card has one fixed effect and nothing else.
  */
 
 import { type SkillId } from "./skillDefs";
 
-/**
- * Card type categories. A skill declares which categories it belongs to;
- * a mod declares which categories it is eligible to roll on. A mod rolls on
- * a card when its categories overlap with the card's skill categories
- * (or when the mod is "universal").
- *
- * - "damage"   : skill deals damage (bolter, pulse, claw, shock)
- * - "support"  : skill provides utility (dash, vortex, heal, shield)
- * - "aoe"      : skill has a scalable radius (slam, heal @ L6+)
- * - "universal": mod may roll on any skill (currently cooldown reduction)
- *
- * Heal is special-cased: its "aoe" tag is only honored at L6+ because the
- * skill has zero radius before then. The eligibility helper drops the
- * "aoe" category from heal cards below L6.
- */
-export type SkillCategory = "damage" | "support" | "aoe" | "universal";
-
-/** Categories each skill belongs to. Used to filter the mod pool per drop.
- *  `shield` is a passive slot (not a card-cast skill) and never rolls mods
- *  from the generic pools; inc_shield_amount targets it explicitly via the
- *  appliesTo skill-list, not via categories. */
-export const SKILL_CATEGORIES: Record<SkillId, SkillCategory[]> = {
-  bolter: ["damage"],
-  pulse:  ["damage"],
-  claw:   ["damage"],
-  shock:  ["damage"],
-  sword:  ["damage"],
-  bash:   ["damage"],
-  servo:  ["damage"],
-  slam:   ["damage", "aoe"],
-  dash:   ["support"],
-  vortex: ["support"],
-  heal:   ["support", "aoe"],
-  shield: ["support"],
-};
-
-/**
- * Returns the categories a card of (skill, level) is eligible for.
- * Heal at L1-5 has zero radius, so it is treated as support-only.
- */
-export function eligibleCategories(skill: SkillId, level: number): SkillCategory[] {
-  if (skill === "heal" && level < 6) {
-    return ["support"];
-  }
-  return SKILL_CATEGORIES[skill];
-}
-
-/** True iff `mod` is allowed to roll on a card of (skill, level). */
-export function modEligibleForSkill(
-  mod: { appliesTo: SkillId[]; categories: SkillCategory[] },
-  skill: SkillId,
-  level: number,
-): boolean {
-  // Explicit skill list (uniques, shield-only) takes precedence.
-  if (mod.appliesTo.length > 0) {
-    return mod.appliesTo.includes(skill);
-  }
-  const cardCats = eligibleCategories(skill, level);
-  return mod.categories.some((c) => cardCats.includes(c));
-}
-
-export type ModSlot = "prefix" | "suffix" | "unique";
 export type Rarity =
   | "common"
   | "uncommon"
@@ -90,102 +18,12 @@ export type Rarity =
   | "legendary"
   | "unique";
 
-export interface CardModDef {
-  id: string;
-  /** Display name (client tooltip). */
-  name: string;
-  slot: ModSlot;
-  /** Skills this mod may roll on (skill-list filter, used for uniques / shield-only). Empty = use `categories`. */
-  appliesTo: SkillId[];
-  /** Skill-type categories this mod is eligible for. Empty + non-empty appliesTo = skill-list-only. */
-  categories: SkillCategory[];
-  /** Tier (future tuning; unused for now). */
-  tier: number;
-}
+/** Unique effects, and the skills that can have them. */
+export const UNIQUE_POOL: { id: string; appliesTo: SkillId[] }[] = [{ id: "wide_sweep", appliesTo: ["pulse", "vortex"] }];
 
-/** Prefix pool (offensive): crit rate / crit damage. Damage-only. */
-export const PREFIX_POOL: CardModDef[] = [
-  {
-    id: "inc_crit_rate",
-    name: "Increased Crit Rate",
-    slot: "prefix",
-    appliesTo: [],
-    categories: ["damage"],
-    tier: 1,
-  },
-  {
-    id: "inc_crit_damage",
-    name: "Increased Crit Damage",
-    slot: "prefix",
-    appliesTo: [],
-    categories: ["damage"],
-    tier: 1,
-  },
-];
-
-/**
- * Suffix pool (defensive/utility): damage / cooldown / shield / aoe / defence.
- * Categories drive eligibility:
- *   - inc_atk_damage   : damage
- *   - inc_cooldown     : universal (any card)
- *   - inc_shield_amount: shield only (skill-list filter, appliesTo)
- *   - inc_aoe          : aoe (slam, heal L6+)
- *   - inc_defence      : support (dash, vortex, heal)
- */
-export const SUFFIX_POOL: CardModDef[] = [
-  {
-    id: "inc_atk_damage",
-    name: "Increased Damage",
-    slot: "suffix",
-    appliesTo: [],
-    categories: ["damage"],
-    tier: 1,
-  },
-  {
-    id: "inc_cooldown",
-    name: "Increased Cooldown Reduction",
-    slot: "suffix",
-    appliesTo: [],
-    categories: ["universal"],
-    tier: 1,
-  },
-  {
-    id: "inc_shield_amount",
-    name: "Increased Shield",
-    slot: "suffix",
-    appliesTo: ["shield"],
-    categories: [],
-    tier: 1,
-  },
-  {
-    id: "inc_aoe",
-    name: "Increased Area of Effect",
-    slot: "suffix",
-    appliesTo: [],
-    categories: ["aoe"],
-    tier: 1,
-  },
-  {
-    id: "inc_defence",
-    name: "Increased Defence",
-    slot: "suffix",
-    appliesTo: [],
-    categories: ["support"],
-    tier: 1,
-  },
-];
-
-/** Unique effects - only pulse/vortex may roll these. */
-export const UNIQUE_POOL: CardModDef[] = [
-  {
-    id: "wide_sweep",
-    name: "Wide Sweep",
-    slot: "unique",
-    appliesTo: ["pulse", "vortex"],
-    categories: [],
-    tier: 1,
-  },
-];
+/** Stats on a card of this rarity. */
+export const STATS_BY_RARITY: Record<Rarity, number> = { common: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4, unique: 1 };
+export const RARITY_ORDER: Rarity[] = ["common", "uncommon", "rare", "epic", "legendary", "unique"];
 
 /** Rarity colors (0xRRGGBB) used by the client drop visuals. */
 export const RARITY_COLORS: Record<Rarity, number> = {
@@ -206,25 +44,6 @@ export const RARITY_NAMES: Record<Rarity, string> = {
   legendary: "Legendary",
   unique: "Unique",
 };
-
-/** Mod-count -> rarity (0/1/2/3/4 mods; unique is exclusive). */
-export function rarityForModCount(prefixes: number, suffixes: number, unique: boolean): Rarity {
-  if (unique) return "unique";
-  const n = prefixes + suffixes;
-  if (n <= 1) return n === 0 ? "common" : "uncommon";
-  if (n === 2) return "rare";
-  if (n === 3) return "epic";
-  return "legendary";
-}
-
-/** Mod values (flat per mod tier; per-mod functions live in LootSystem). */
-export const MOD_VALUES = {
-  inc_crit_rate: 0.1, // +10% crit rate
-  inc_crit_damage: 0.2, // +20% crit damage
-  inc_atk_damage: 0.1, // +10% skill damage
-  inc_shield_amount: 100, // +100 shield
-  unique_wide_sweep: { radiusMult: 2.0, damageMult: 0.5 },
-} as const;
 
 /**
  * Drop rules for card loot.

@@ -62,8 +62,25 @@ export const PLAYER_STATS = {
     /** Heal applied on level up (fraction of max health). */
     HEAL_ON_LEVEL_UP: 1.0, // full heal
   },
+  /** What one skill point adds, and how far points can take a stat. Cards and map bonuses come on top. */
+  POINTS: {
+    health: 500,
+    attack: 20,
+    defence: 0.02,
+    critRate: 0.02,
+    critDamage: 0.2,
+    moveSpeed: 0.05, // share of the base speed
+  },
+  POINT_CAPS: {
+    defence: 0.5,
+    moveSpeed: 300, // pixels per second
+  },
   /** Combat */
   COMBAT: {
+    /** Defence from everything together never stops more than this. */
+    MAX_DEFENCE: 0.5,
+    /** One hit never takes more than this share of full health and shield together. */
+    MAX_HIT: 0.4,
     /**Invulnerability window after taking a hit, in ms (0 = none). */
     HIT_INVULN_MS: 0,
   },

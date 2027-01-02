@@ -24,6 +24,9 @@ export class Slam extends Schema {
   /** Remaining travel distance (px). */
   @type("number") remainingRange: number = 0;
 
+  /** Area mods of the card: the hitbox is this many times as large. */
+  @type("number") size: number = 1;
+
   // ---- Server-only (not synced) ----
   /** Velocity x (px/sec). */
   vx: number = 0;

@@ -1,5 +1,7 @@
 # Tiled and Aseprite
 
+> The parts about Phaser are history: that client was removed on 2 January 2027. How drawings get into the game today is in [THREE_CLIENT.md](THREE_CLIENT.md).
+
 What both tools can do for this game, and the rules that keep their files working in it. The style itself is in [GRAPHICS.md](GRAPHICS.md).
 
 Checked with Tiled on this machine: the export command below. Aseprite is not installed where this was written, so **its commands come from the manual and are untested**.

@@ -1,26 +1,31 @@
 {
   "name": "client",
+  "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Colyseus + Phaser: Client-side",
+  "description": "The game client: Three.js, inked comic look.",
   "scripts": {
-    "start": "node node_modules/vite/bin/vite.js",
+    "start": "vite",
     "build": "vite build",
-    "preview": "vite preview"
-  },
-  "keywords": [
-    "colyseus",
-    "phaser"
-  ],
-  "author": "Endel Dreyer",
-  "license": "MIT",
-  "devDependencies": {
-    "typescript": "^5.9.3",
-    "vite": "^6.0.0"
+    "host": "vite build && vite preview",
+    "typecheck": "tsc --noEmit",
+    "figures": "node tools/studio/build.mjs",
+    "maps": "node tools/build-maps.mjs",
+    "art": "node tools/build-art.mjs",
+    "lobby": "node tools/build-lobby.mjs",
+    "cards": "node tools/build-cards.mjs",
+    "bench": "node tools/bench.mjs"
   },
   "dependencies": {
     "@colyseus/sdk": "^0.17.0",
-    "phaser": "^3.55.2"
+    "@fontsource/bangers": "^5.2.0",
+    "three": "^0.180.0"
   },
-  "main": "index.js"
+  "devDependencies": {
+    "@types/three": "^0.180.0",
+    "puppeteer-core": "^26.3.0",
+    "sharp": "^0.34.0",
+    "typescript": "^5.9.3",
+    "vite": "^6.0.0"
+  }
 }

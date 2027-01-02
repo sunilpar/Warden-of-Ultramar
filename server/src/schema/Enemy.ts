@@ -28,8 +28,11 @@ import {
   getSkillHitFeedback,
   MAX_SKILL_LEVEL,
 } from "../config/skillDefs";
+import { BossState } from "./BossState";
 import type { Charge } from "../systems/BashSystem";
 import { ENEMY_STATS, type EnemyTypeId } from "../config/enemyStats";
+import { GAME_CONFIG } from "../config/game";
+import { BOSSES } from "../config/bosses";
 
 export class Enemy extends Schema {
   // ---- Identity (synced) ----
@@ -118,6 +121,14 @@ export class Enemy extends Schema {
   @type("boolean") charging: boolean = false;
   charge: Charge | null = null;
 
+  /** Only bosses have one: phase, move and warning. */
+  @type(BossState) boss: BossState | null = null;
+  /** Health cannot drop below this: the share of the boss's later phases. */
+  healthFloor: number = 0;
+
+  /** It can use the servo laser: constructs circle it. */
+  @type("boolean") servo: boolean = false;
+
   // ---- Base stats (NOT synced — server-authoritative source of truth) ----
   baseMoveSpeed: number = 0;
 
@@ -198,7 +209,8 @@ export class Enemy extends Schema {
     // Defence scales additively and is capped at 0.75 (75%).
     // MoveSpeed scales by percentage (always relative to base).
     const extraLevels = Math.max(0, level - 1);
-    const hpMult = 1 + 0.6 * extraLevels; // +60% HP per level
+    const { HEALTH_PER_LEVEL, HEALTH_GROWTH, BOSS_HEALTH_GROWTH, GROWTH_LEVELS } = GAME_CONFIG.ENEMY;
+    const hpMult = (1 + HEALTH_PER_LEVEL * extraLevels) * (typeId in BOSSES ? BOSS_HEALTH_GROWTH : HEALTH_GROWTH) ** Math.min(GROWTH_LEVELS, extraLevels);
     const atkMult = 1 + 0.1 * extraLevels; // +10% ATK per level
     const xpMult = Math.pow(level, 1.5) / 4; // scales with player XP curve (~20 kills per level)
     // Move speed does NOT scale with level — stays at base.
@@ -208,7 +220,7 @@ export class Enemy extends Schema {
     this.baseMoveSpeed = cfg.moveSpeed;
     this.attack = Math.round(cfg.attack * atkMult);
     this.defence = Math.min(0.75, (cfg.defence ?? 0) + 0.005 * extraLevels);
-    this.critRate = (cfg.critRate ?? 0) + 0.02 * extraLevels;
+    this.critRate = Math.max(cfg.critRate ?? 0, Math.min(GAME_CONFIG.ENEMY.MAX_CRIT_RATE, (cfg.critRate ?? 0) + 0.02 * extraLevels));
     this.critDamage = cfg.critDamage ?? 1.5;
     this.xpReward = Math.round(cfg.xpReward * xpMult);
     this.collisionRadius = cfg.collisionRadius;
@@ -218,6 +230,7 @@ export class Enemy extends Schema {
 
     // ---- Skill pool + skill-level distribution (includes shield slot) ----
     this.buildSkillPool(cfg.potentialSkills, level, cfg.startSkills);
+    this.servo = this.skillPool.includes("servo");
 
     // ---- Shield: base + growth from distributed shield level ----
     // Each shield level point adds 20 shield (mirrors player SHIELD.AMOUNT_PER_LEVEL).
@@ -343,6 +356,7 @@ export class Enemy extends Schema {
     sizeMultiplier: number = 1.6,
   ): void {
     this.isElite = true;
+    this.learnEliteSkills();
     this.title = `Elite ${this.title}`;
     const hpMult = 1 + hpBonus;
     this.maxHealth = Math.round(this.maxHealth * hpMult);
@@ -352,6 +366,19 @@ export class Enemy extends Schema {
     this.xpReward = Math.round(this.xpReward * xpMultiplier);
     this.hitboxW = Math.round(this.hitboxW * sizeMultiplier);
     this.hitboxH = Math.round(this.hitboxH * sizeMultiplier);
+  }
+
+  /** Add the skills only elites of this type have, at an even share of its level. */
+  learnEliteSkills(): void {
+    for (const skill of ENEMY_STATS[this.typeId as EnemyTypeId].eliteSkills ?? []) {
+      if (this.skillPool.includes(skill)) continue;
+      this.skillPool.push(skill);
+      // One share for each skill and one for the shield
+      const share = Math.floor(this.level / (this.skillPool.length + 1));
+      this.skillLevels.set(skill, Math.max(1, Math.min(MAX_SKILL_LEVEL, share)));
+      this.skillCooldownsRemaining.set(skill, 0);
+    }
+    this.servo = this.skillPool.includes("servo");
   }
 
   /**
@@ -455,7 +482,7 @@ export class Enemy extends Schema {
         this.shield = 0;
       }
     }
-    this.currentHealth = Math.max(0, this.currentHealth - dmg);
+    this.currentHealth = Math.max(this.healthFloor, this.currentHealth - dmg);
 
     // Track damage contribution for XP rewards.
     if (attackerId) {
@@ -524,7 +551,7 @@ export class Enemy extends Schema {
     if (this.bleedTickAccum >= 0.5) {
       this.bleedTickAccum -= 0.5;
       this.currentHealth = Math.max(
-        0,
+        this.healthFloor,
         this.currentHealth - this.bleedTickDamage,
       );
       // Track damage for XP attribution

@@ -3,7 +3,7 @@ import type { ProxyOptions } from 'vite';
 declare const process: { env: Record<string, string | undefined> };
 
 /**
- * Both frontends are reached through one port, from this PC, the LAN or WSL. The page
+ * The game is reached through one port, from this PC, the LAN or WSL. The page
  * server passes lobby calls and game sockets on to the game server beside it, so only
  * this port has to be open. GAME_SERVER points it at a game server elsewhere.
  */

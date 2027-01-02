@@ -55,7 +55,7 @@ export const MODIFIER_DEFS: Record<ModifierId, ModifierDef> = {
     title: "Swift Movement",
     description: "All entities move 30% faster.",
     applyPlayer: (p) => {
-      p.speedMultiplier *= 1.3;
+      p.mapSpeed = 1.3;
       p.recalcDerivedStats();
     },
     applyEnemy: (e) => {

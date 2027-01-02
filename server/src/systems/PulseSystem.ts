@@ -37,7 +37,7 @@ export class PulseSystem {
   ): boolean {
     if (skillLevel <= 0) return false;
 
-    const damage = pulseDamage(skillLevel) * cardDamageMult;
+    const damage = pulseDamage(skillLevel, "player", player.attack) * cardDamageMult;
     const radius = pulseRadius(skillLevel) * cardRadiusMult;
     const shockChance = pulseShockChance(skillLevel);
     const now = Date.now();

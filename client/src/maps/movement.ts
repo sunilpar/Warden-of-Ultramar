@@ -248,3 +248,66 @@ export function circleOverlapsSolid(
   }
   return false;
 }
+
+// ------------------------------------------------------------------
+// Crossing: dashes, and runs behind the shield, pass over what stops a walk
+// ------------------------------------------------------------------
+
+export const CROSSING = {
+  /** How far past its own range such a move still goes to come down behind rock. */
+  ROCK: 70,
+  /** The farthest bank it reaches over lava or water. */
+  LIQUID: 640,
+  /** Shorter hops than this are not worth leaving the ground for. */
+  LEAST: 24,
+} as const;
+
+/**
+ * Where a body comes down that passes over everything along `angle`: the distance to free ground.
+ * It goes `want` far, or on to the far side of what is there, or else to the last free spot before.
+ * -1 when there is none. `sight` has only what stands high: where it is open, the obstacle is liquid.
+ */
+export function landing(x: number, y: number, angle: number, want: number, radius: number, world: CircleGrid, sight: Uint8Array): number {
+  const [cx, cy] = [Math.cos(angle), Math.sin(angle)];
+  const [w, h, T] = [world.cols * world.tileSize, world.rows * world.tileSize, world.tileSize];
+  const free = (d: number) => {
+    const [px, py] = [x + cx * d, y + cy * d];
+    return px > T && py > T && px < w - T && py < h - T && !circleOverlapsSolid(px, py, radius, world);
+  };
+  if (free(want)) return want;
+  let rock = false;
+  for (let d = 0; d <= Math.max(want, CROSSING.LIQUID); d += 4) {
+    const [c, r] = [Math.floor((x + cx * d) / T), Math.floor((y + cy * d) / T)];
+    if (c < 0 || r < 0 || c >= world.cols || r >= world.rows) break;
+    rock ||= sight[r * world.cols + c] === 1;
+    if (rock && d > want + CROSSING.ROCK) break;
+    if (d > want && free(d)) return d;
+  }
+  for (let d = want - 4; d >= CROSSING.LEAST; d -= 4) if (free(d)) return d;
+  return -1;
+}
+
+/** A run behind the shield. */
+export interface Run {
+  angle: number;
+  /** World units still to go. */
+  left: number;
+  /** In the middle of crossing something: how far it is to the ground on the other side. Nothing stops or turns it now. */
+  over?: number;
+}
+
+/** One step of a run. Without `sight` (the older maps) walls stop it. */
+export function runStep(x: number, y: number, run: Run, step: number, radius: number, world: CircleGrid, sight?: Uint8Array): { x: number; y: number } {
+  const [cx, cy] = [Math.cos(run.angle), Math.sin(run.angle)];
+  if (!run.over && sight) {
+    const next = Math.min(run.left, step);
+    if (circleOverlapsSolid(x + cx * next, y + cy * next, radius, world)) run.over = Math.max(0, landing(x, y, run.angle, run.left, radius, world, sight));
+  }
+  const go = Math.min(run.over || run.left, step);
+  run.left = Math.max(0, run.left - go);
+  if (!run.over) return moveCircleWithCollision(x, y, cx * go, cy * go, radius, world);
+  run.over -= go;
+  if (run.over > 0.001) return { x: x + cx * go, y: y + cy * go };
+  run.over = 0;
+  return resolveCircleTileCollision(x + cx * go, y + cy * go, radius, world);
+}

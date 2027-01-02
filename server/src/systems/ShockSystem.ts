@@ -82,10 +82,11 @@ export class ShockSystem {
     critRate: number,
     critDamage: number,
     aimAngle: number,
+    damageMult: number = 1,
   ): boolean {
     if (skillLevel <= 0) return false;
 
-    const dmg = shockDamage(skillLevel);
+    const dmg = shockDamage(skillLevel, "player", player.attack) * damageMult;
     const range = shockRange(skillLevel);
     const maxTargets = shockTargets(skillLevel);
     const maxChains = shockChains(skillLevel);
@@ -99,7 +100,7 @@ export class ShockSystem {
       range,
       halfAngle,
     );
-    const targets = inCone.slice(0, maxTargets);
+    const targets = this.firstSeen(player, inCone, maxTargets);
 
     // If no enemies found, still show VFX traveling to the edge of the cone
     if (targets.length === 0) {
@@ -144,14 +145,8 @@ export class ShockSystem {
       for (let chain = 0; chain < maxChains; chain++) {
         const nextTargets: Enemy[] = [];
         for (const source of currentSources) {
-          const nearby = this.findNearestEnemies(
-            source.x,
-            source.y,
-            chainRadius,
-            hitSet,
-          );
-          if (nearby.length > 0) {
-            const ct = nearby[0];
+          const [ct] = this.firstSeen(source, this.findNearestEnemies(source.x, source.y, chainRadius, hitSet), 1);
+          if (ct) {
             const chainDmg = dmg * chainDamageMul;
             const { damage: finalDamage, isCrit } = applyCrit(
               chainDmg,
@@ -194,8 +189,9 @@ export class ShockSystem {
     critRate: number = 0,
     critDamage: number = 1.5,
     aimAngle: number = 0,
+    damageMult: number = 1,
   ): boolean {
-    const dmg = shockDamage(skillLevel, "enemy");
+    const dmg = shockDamage(skillLevel, "enemy") * damageMult;
     const range = shockRange(skillLevel);
     const maxTargets = shockTargets(skillLevel);
     const halfAngle = SHOCK.coneHalfAngle;
@@ -207,7 +203,7 @@ export class ShockSystem {
       range,
       halfAngle,
     );
-    const targets = inCone.slice(0, maxTargets);
+    const targets = this.firstSeen(enemy, inCone, maxTargets);
     if (targets.length === 0) return false;
 
     const segments: Seg[] = [];
@@ -234,6 +230,16 @@ export class ShockSystem {
     return true;
   }
 
+  /** The first `most` of these without a wall in between. Looking is slow, so nobody further down the list is looked at. */
+  private firstSeen<T extends { x: number; y: number }>(from: { x: number; y: number }, list: T[], most: number): T[] {
+    const out: T[] = [];
+    for (const t of list) {
+      if (out.length >= most) break;
+      if (this.raycastCoverage(from.x, from.y, t.x, t.y) >= 1) out.push(t);
+    }
+    return out;
+  }
+
   private findEnemiesInCone(
     cx: number,
     cy: number,
@@ -252,8 +258,6 @@ export class ShockSystem {
       let diff = Math.abs(angle - aimAngle);
       if (diff > Math.PI) diff = 2 * Math.PI - diff;
       if (diff <= halfAngle) {
-        // Wall check: must have line of sight to the enemy
-        if (this.raycastCoverage(cx, cy, enemy.x, enemy.y) < 1) return;
         results.push({ enemy, dist });
       }
     });
@@ -279,7 +283,6 @@ export class ShockSystem {
       let diff = Math.abs(angle - aimAngle);
       if (diff > Math.PI) diff = 2 * Math.PI - diff;
       if (diff <= halfAngle) {
-        if (this.raycastCoverage(cx, cy, p.x, p.y) < 1) return;
         results.push({ player: p, dist });
       }
     });
@@ -299,8 +302,6 @@ export class ShockSystem {
       if (hitSet.has(enemy)) return;
       const dist = Math.hypot(enemy.x - cx, enemy.y - cy);
       if (dist <= radius) {
-        // Wall check for chains too
-        if (this.raycastCoverage(cx, cy, enemy.x, enemy.y) < 1) return;
         results.push({ enemy, dist });
       }
     });

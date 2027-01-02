@@ -148,7 +148,9 @@ export class PlayerSystem {
         // Behind the shield: the card moves the player, until the key is let go
         const c = player.charge;
         const run = c && typeof input.run === "number" && Number.isFinite(input.run);
-        if (c && !run && c.started) c.left = 0;
+        // (over lava it goes on by itself until there is ground)
+        const over = !!c?.over;
+        if (c && !run && !over && c.started) c.left = 0;
 
         // Normalize so diagonal movement is same speed as cardinal.
         const length = Math.sqrt(dirX * dirX + dirY * dirY);
@@ -160,22 +162,14 @@ export class PlayerSystem {
         // Swept collision: sub-stepped so a fast player can never
         // tunnel through a wall, and axis-separated so the player
         // slides along walls instead of sticking to them.
-        let step = speed * dt;
-        if (c && run) {
+        const step = speed * dt;
+        const radius = GAME_CONFIG.PLAYER.COLLISION_RADIUS;
+        let moved: { x: number; y: number };
+        if (c && (run || over)) {
           c.started = true;
-          c.angle = input.run!;
-          step = Math.min(c.left, BASH.CHARGE_SPEED * dt);
-          c.left -= step;
-          dirX = Math.cos(c.angle);
-          dirY = Math.sin(c.angle);
-        }
-        const moved = this.mapSystem.moveWithCollision(
-          player.x,
-          player.y,
-          dirX * step,
-          dirY * step,
-          GAME_CONFIG.PLAYER.COLLISION_RADIUS,
-        );
+          if (!over) c.angle = input.run!;
+          moved = this.mapSystem.runStep(player.x, player.y, c, BASH.CHARGE_SPEED * dt, radius);
+        } else moved = this.mapSystem.moveWithCollision(player.x, player.y, dirX * step, dirY * step, radius);
 
         // Clamp to map boundaries.
         player.x = Math.max(0, Math.min(this.mapSystem.width, moved.x));

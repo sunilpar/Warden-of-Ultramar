@@ -1,17 +1,15 @@
-import { BOLTER_DEF, SLAM_DEF, applyCrit, computeSkillDamage } from "../config/skillDefs";
-import { BASH, SWORD, inCone } from "../config/weaponSkills";
+import { applyCrit, computeSkillDamage } from "../config/skillDefs";
+import { BASH, inCone } from "../config/weaponSkills";
 import type { Enemy } from "../schema/Enemy";
 import type { Player } from "../schema/Player";
 import type { RoomState } from "../schema/RoomState";
 import { showCast } from "./CastBoard";
 import type { CollisionResolver } from "./EnemySystem";
+import type { Run } from "./movement";
 import type { Caster } from "./SwordSystem";
 
-/** A run behind the shield. It hangs on the player or the enemy. */
-export interface Charge {
-  angle: number;
-  /** World units still to go. 0: time for the blow. */
-  left: number;
+/** A run behind the shield. It hangs on the player or the enemy. Time for the blow when nothing is left of it. */
+export interface Charge extends Run {
   level: number;
   until: number;
   /** Players: the first input of the run has arrived. */
@@ -22,15 +20,13 @@ export interface Charge {
   targetId?: string;
 }
 
-interface Guard { owner: string; faction: "player" | "enemy"; x: number; y: number; angle: number; level: number; until: number }
 interface Push { body: Player | Enemy; vx: number; vy: number; until: number }
 
 /**
- * Shield bash: a cone that hurts, throws back, and turns shots, slams and flying arcs around.
+ * Shield bash: a cone that hurts and throws back.
  * With a charge the caster runs first, shield up, and shoves along whoever is in the way.
  */
 export class BashSystem {
-  private guards: Guard[] = [];
   private pushes: Push[] = [];
 
   constructor(private state: RoomState, private map: CollisionResolver) {}
@@ -43,7 +39,7 @@ export class BashSystem {
       if (id === by.id || e.isDead || !hit(e)) return;
       const c = applyCrit(damage, by.critRate, by.critDamage);
       e.takeDamage(c.damage, "bash", by.id, c.isCrit);
-      if (!e.isElite) this.push(e, by, angle);
+      if (!e.isElite && !e.boss) this.push(e, by, angle);
     });
     if (by.faction === "enemy") this.state.players.forEach((p) => {
       if (!p.isTarget || !hit(p)) return;
@@ -52,8 +48,6 @@ export class BashSystem {
       if (!p.isDead) this.push(p, by, angle);
     });
     showCast(this.state, "bash", by.x, by.y, angle, level, by.faction, BASH.range(level));
-    this.guards.push({ owner: by.id, faction: by.faction, x: by.x, y: by.y, angle, level, until: Date.now() + BASH.GUARD_SECONDS * 1000 });
-    this.turnShots();
   }
 
   /** Start to run. A player moves with their own input (PlayerSystem), an enemy from here. */
@@ -62,15 +56,18 @@ export class BashSystem {
     body.charging = true;
   }
   stop(body: Player | Enemy): void {
+    // Nobody is left standing in the lava
+    const c = body.charge;
+    if (c?.over) { body.x += Math.cos(c.angle) * c.over; body.y += Math.sin(c.angle) * c.over; }
     body.charge = null;
     body.charging = false;
   }
 
   update(dt: number): void {
     const now = Date.now();
-    this.guards = this.guards.filter((g) => g.until > now);
     this.pushes = this.pushes.filter((p) => {
       if (p.until <= now || p.body.isDead) return false;
+      if (p.body.charge?.over) return true;
       this.move(p.body, p.vx * dt, p.vy * dt, 10);
       return true;
     });
@@ -79,7 +76,6 @@ export class BashSystem {
       if (e.charge && !e.isDead) this.enemyRun(e, e.charge, dt);
       this.run(e, now);
     });
-    this.turnShots();
   }
 
   /** Shove what is in the way, and end the run with the blow. */
@@ -88,7 +84,7 @@ export class BashSystem {
     if (!c) return;
     if (body.isDead) return this.stop(body);
     if (c.by.faction === "player") this.shove(body, c);
-    if (c.left > 0 && now < c.until) return;
+    if ((c.left > 0 || c.over) && now < c.until + (c.over ? 1500 : 0)) return;
     this.stop(body);
     this.cast({ ...c.by, x: body.x, y: body.y }, c.angle, c.level);
   }
@@ -107,7 +103,7 @@ export class BashSystem {
   private shove(body: Player | Enemy, c: Charge): void {
     const [cx, cy] = [Math.cos(c.angle), Math.sin(c.angle)];
     this.state.enemies.forEach((e) => {
-      if (e.isDead || e.isElite) return;
+      if (e.isDead || e.isElite || e.boss) return;
       const reach = 30 + e.collisionRadius;
       const [dx, dy] = [e.x - body.x, e.y - body.y];
       const ahead = dx * cx + dy * cy;
@@ -125,37 +121,5 @@ export class BashSystem {
     const to = this.map.moveWithCollision(body.x, body.y, dx, dy, radius);
     body.x = Math.max(0, Math.min(this.map.width, to.x));
     body.y = Math.max(0, Math.min(this.map.height, to.y));
-  }
-
-  /** Everything that flies into a raised shield goes back where it came from, for the other side. */
-  private turnShots(): void {
-    const shields: Omit<Guard, "until">[] = [...this.guards];
-    const running = (b: Player | Enemy) => { if (b.charge && !b.isDead) shields.push({ owner: b.charge.by.id, faction: b.charge.by.faction, x: b.x, y: b.y, angle: b.charge.angle, level: b.charge.level }); };
-    this.state.players.forEach(running);
-    this.state.enemies.forEach(running);
-    for (const g of shields) {
-      const at = this.state.players.get(g.owner) ?? this.state.enemies.get(g.owner) ?? g;
-      const meets = (s: { x: number; y: number }, size: number) => inCone(at.x, at.y, g.angle, BASH.halfAngle(g.level), BASH.range(g.level), s.x, s.y, size);
-      const back = (s: { x: number; y: number; ownerId: string; vx: number; vy: number }) => {
-        const from = this.state.players.get(s.ownerId) ?? this.state.enemies.get(s.ownerId);
-        const a = from && !from.isDead ? Math.atan2(from.y - s.y, from.x - s.x) : Math.atan2(-s.vy, -s.vx);
-        const v = Math.hypot(s.vx, s.vy);
-        [s.vx, s.vy] = [Math.cos(a) * v, Math.sin(a) * v];
-        return a;
-      };
-      const more = BASH.reflect(g.level);
-      this.state.projectiles.forEach((p) => {
-        if (p.faction === g.faction || !meets(p, 8)) return;
-        back(p);
-        Object.assign(p, { faction: g.faction, ownerId: g.owner, hitSet: new Set([g.owner]), damage: p.damage * more });
-        p.remainingRange = p.fullRange = p.skillId === "sword" ? SWORD.waveRange(Math.max(SWORD.WAVE_LEVEL, p.level)) : BOLTER_DEF.maxRange;
-      });
-      this.state.slams.forEach((s) => {
-        if (s.faction === g.faction || !meets(s, s.halfHeight)) return;
-        s.angle = back(s);
-        Object.assign(s, { faction: g.faction, ownerId: g.owner, hitCooldowns: new Map(), damage: s.damage * more });
-        s.remainingRange = SLAM_DEF.range(s.level);
-      });
-    }
   }
 }

@@ -64,9 +64,9 @@ export const SKILL_CARDS: Record<SkillId, SkillCardArt> = {
   slam: { id: "slam", column: 7, title: "Slam", description: "Ground slam AoE knockback." },
   shock: { id: "shock", column: 8, title: "Shock", description: "Chain lightning." },
   heal: { id: "heal", column: 9, title: "Heal", description: "Restore health over time." },
-  // This sheet has no pictures for these: they borrow one. The Three.js client has its own (client-three/src/ui/cards.ts).
+  // The old sheet has no pictures for these: they borrow one. The real ones are in ui/cards.ts.
   sword: { id: "sword", column: 6, title: "Sword Slash", description: "A wide cut. Later the arc flies on." },
-  bash: { id: "bash", column: 2, title: "Shield Bash", description: "Hits, throws back, and turns shots around." },
+  bash: { id: "bash", column: 2, title: "Shield Bash", description: "Hits hard and throws back." },
   servo: { id: "servo", column: 8, title: "Servo Laser", description: "Servo-skulls burn one target together." },
 };
 

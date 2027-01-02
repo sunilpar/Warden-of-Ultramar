@@ -12,7 +12,18 @@ export type StatEffect =
   | "defence"
   | "cooldown_reduction"
   | "rarity_bias"
-  | "drop_rate_mult";
+  | "drop_rate_mult"
+  // Painted maps only, see PAINTED_GOOD and PAINTED_BAD
+  | "xp_mult"
+  | "kill_heal"
+  | "elite_rate"
+  | "chest_count"
+  | "boss_count"
+  | "world_boss"
+  | "enemy_count"
+  | "enemy_regen"
+  | "enemy_shield"
+  | "elite_health";
 
 export interface StatComponentDef {
   name: string;
@@ -20,6 +31,10 @@ export interface StatComponentDef {
   effect: StatEffect;
   tierMin: [number, number, number, number, number];
   tierMax: [number, number, number, number, number];
+  /** A number of things: no fractions. */
+  whole?: boolean;
+  /** Only for the next map, whatever the tier. */
+  once?: boolean;
 }
 
 export interface RolledMapStat {
@@ -79,6 +94,49 @@ export const BAD_POOL: StatComponentDef[] = [
     tierMin: [0.05, 0.10, 0.15, 0.20, 0.25], tierMax: [0.10, 0.15, 0.20, 0.25, 0.30] },
 ];
 
+/** More bonuses for the painted maps. The old maps have no bosses or chests, so these are never offered there. */
+export const PAINTED_GOOD: StatComponentDef[] = [
+  { name: "Seasoned", target: "player", effect: "xp_mult",
+    tierMin: [0.10, 0.20, 0.30, 0.40, 0.50], tierMax: [0.20, 0.30, 0.40, 0.50, 0.70] },
+  { name: "Bloodthirsty", target: "player", effect: "kill_heal",
+    tierMin: [0.01, 0.015, 0.02, 0.025, 0.03], tierMax: [0.015, 0.02, 0.025, 0.03, 0.04] },
+  { name: "Hunting", target: "player", effect: "elite_rate",
+    tierMin: [0.10, 0.15, 0.20, 0.30, 0.40], tierMax: [0.15, 0.20, 0.30, 0.40, 0.50] },
+  { name: "Treasured", target: "player", effect: "chest_count", whole: true,
+    tierMin: [1, 1, 1, 2, 2], tierMax: [1, 2, 2, 3, 3] },
+  { name: "Challenging", target: "player", effect: "boss_count", whole: true, once: true,
+    tierMin: [1, 1, 1, 1, 2], tierMax: [1, 1, 2, 2, 2] },
+  { name: "Bloodsworn", target: "player", effect: "world_boss", whole: true, once: true,
+    tierMin: [1, 1, 1, 1, 1], tierMax: [1, 1, 1, 1, 1] },
+];
+
+export const PAINTED_BAD: StatComponentDef[] = [
+  { name: "Swarming", target: "enemy", effect: "enemy_count",
+    tierMin: [0.10, 0.15, 0.20, 0.30, 0.40], tierMax: [0.15, 0.20, 0.30, 0.40, 0.50] },
+  { name: "Undying", target: "enemy", effect: "enemy_regen",
+    tierMin: [0.005, 0.01, 0.015, 0.02, 0.025], tierMax: [0.01, 0.015, 0.02, 0.025, 0.03] },
+  { name: "Warded", target: "enemy", effect: "enemy_shield",
+    tierMin: [0.10, 0.15, 0.20, 0.25, 0.30], tierMax: [0.15, 0.20, 0.25, 0.30, 0.40] },
+  { name: "Towering", target: "enemy", effect: "elite_health",
+    tierMin: [0.10, 0.20, 0.30, 0.40, 0.50], tierMax: [0.20, 0.30, 0.40, 0.50, 0.60] },
+];
+
+/** What the bonuses in effect change about a map itself. Shares are added up. */
+export function getMapBonuses(active: AppliedMapStat[]) {
+  const sum = (effect: StatEffect) =>
+    active.reduce((n, s) => n + (s.goodEffect === effect ? s.goodValue : 0) + (s.badEffect === effect ? s.badValue : 0), 0);
+  return {
+    xp: 1 + sum("xp_mult"),
+    killHeal: sum("kill_heal"),
+    /** Times the kills until the next elite. */
+    eliteKills: 1 - Math.min(0.75, sum("elite_rate")),
+    chests: sum("chest_count"),
+    bosses: sum("boss_count"),
+    enemies: 1 + sum("enemy_count"),
+    regen: sum("enemy_regen"),
+  };
+}
+
 // Duration in maps: tier N rolls between N-1 and N maps, so tier 1
 // always lasts exactly 1 map and tier 5 (the ceiling) rolls 4-5.
 const DURATION_TIER_MIN: [number, number, number, number, number] = [1, 1, 2, 3, 4];
@@ -90,7 +148,8 @@ function clampTier(t: number): number {
 
 export function rollStatTierValue(def: StatComponentDef, tier: number): number {
   const t = clampTier(tier);
-  return def.tierMin[t - 1] + Math.random() * (def.tierMax[t - 1] - def.tierMin[t - 1]);
+  const v = def.tierMin[t - 1] + Math.random() * (def.tierMax[t - 1] - def.tierMin[t - 1]);
+  return def.whole ? Math.round(v) : v;
 }
 
 export function rollDurationMaps(tier: number): number {
@@ -110,24 +169,27 @@ export function rollMapStat(tier: number): RolledMapStat {
   };
 }
 
-export function rollThreeOffers(tier: number): RolledMapStat[] {
+/** `painted`: with the bonuses only the painted maps know. `without`: one that would do nothing. */
+export function rollThreeOffers(tier: number, painted = false, without?: StatEffect): RolledMapStat[] {
+  const goods = (painted ? [...GOOD_POOL, ...PAINTED_GOOD] : GOOD_POOL).filter((g) => g.effect !== without);
+  const bads = painted ? [...BAD_POOL, ...PAINTED_BAD] : BAD_POOL;
   const out: RolledMapStat[] = [];
   const usedGood = new Set<number>();
   const usedBad = new Set<number>();
   while (out.length < 3) {
-    const gi = Math.floor(Math.random() * GOOD_POOL.length);
-    const bi = Math.floor(Math.random() * BAD_POOL.length);
+    const gi = Math.floor(Math.random() * goods.length);
+    const bi = Math.floor(Math.random() * bads.length);
     if (usedGood.has(gi) || usedBad.has(bi)) continue;
     usedGood.add(gi);
     usedBad.add(bi);
-    const good = GOOD_POOL[gi];
-    const bad = BAD_POOL[bi];
+    const good = goods[gi];
+    const bad = bads[bi];
     out.push({
       good,
       bad,
       goodValue: rollStatTierValue(good, tier),
       badValue: rollStatTierValue(bad, tier),
-      durationMaps: rollDurationMaps(tier),
+      durationMaps: good.once ? 1 : rollDurationMaps(tier),
     });
   }
   return out;
@@ -232,72 +294,24 @@ import type { Player } from "../schema/Player";
 import type { Enemy } from "../schema/Enemy";
 
 /**
- * Apply every active map-stat's GOOD component to a player.
- * Multiplies/adds onto the player's TRANSIENT multipliers + stats, then
- * re-runs the derived-stat recompute so moveSpeed etc. update.
- *
- * Effects:
- *   damage_mult          -> player.damageMultiplier += v
- *   crit_rate            -> player.critRate          += v
- *   crit_damage          -> player.critDamage        += v
- *   move_speed_mult      -> player.speedMultiplier   += v
- *   max_health_mult      -> player.maxHealth = round(player.maxHealth * (1+v))
- *                            and clamps currentHealth
- *   defence              -> player.defence           += v (clamped to [0, 0.9])
- *   cooldown_reduction   -> stored in player.cooldownReduction (read by cast code)
- *   rarity_bias / drop_rate_mult: NOT applied to player here (loot context owns those)
+ * Give a player the GOOD half of every active map stat, in place of what
+ * earlier ones gave. Safe to call again at any time: nothing adds up twice.
+ * Better rarity and drop rate belong to the loot, not to the player.
  */
 export function applyActiveMapStatsToPlayer(
   player: Player,
   active: AppliedMapStat[],
 ): void {
-  let hpMult = 1.0;
-  let cooldownReduction = 0;
-  for (const s of active) {
-    const e = s.goodEffect;
-    const v = s.goodValue;
-    switch (e) {
-      case "damage_mult":
-        player.damageMultiplier += v;
-        break;
-      case "crit_rate":
-        player.critRate += v;
-        break;
-      case "crit_damage":
-        player.critDamage += v;
-        break;
-      case "move_speed_mult":
-        player.speedMultiplier += v;
-        break;
-      case "max_health_mult":
-        hpMult *= 1 + v;
-        break;
-      case "defence":
-        player.defence = Math.min(0.9, Math.max(0, player.defence + v));
-        break;
-      case "cooldown_reduction":
-        cooldownReduction += v;
-        break;
-      default:
-        // rarity_bias / drop_rate_mult handled by loot context.
-        break;
-    }
-  }
-  if (hpMult !== 1.0) {
-    const newMax = Math.round(player.maxHealth * hpMult);
-    if (newMax !== player.maxHealth) {
-      const ratio = player.maxHealth > 0 ? newMax / player.maxHealth : 1;
-      player.maxHealth = newMax;
-      player.currentHealth = Math.min(
-        player.maxHealth,
-        Math.max(1, Math.round(player.currentHealth * ratio)),
-      );
-    }
-  }
-  if (cooldownReduction > 0) {
-    player.mapCooldownReduction += cooldownReduction;
-  }
-  player.recalcDerivedStats();
+  const sum = (effect: StatEffect) => active.reduce((n, s) => n + (s.goodEffect === effect ? s.goodValue : 0), 0);
+  player.setMapGains({
+    damage: sum("damage_mult"),
+    speed: sum("move_speed_mult"),
+    critRate: sum("crit_rate"),
+    critDamage: sum("crit_damage"),
+    defence: sum("defence"),
+    health: active.reduce((n, s) => n * (s.goodEffect === "max_health_mult" ? 1 + s.goodValue : 1), 1),
+  });
+  player.mapCooldownReduction = sum("cooldown_reduction");
   player.recomputeShield();
 }
 
@@ -310,6 +324,7 @@ export function applyActiveMapStatsToEnemy(
   active: AppliedMapStat[],
 ): void {
   let hpMult = 1.0;
+  let shield = 0;
   for (const s of active) {
     const e = s.badEffect;
     const v = s.badValue;
@@ -332,6 +347,12 @@ export function applyActiveMapStatsToEnemy(
       case "defence":
         enemy.defence = Math.min(0.9, Math.max(0, enemy.defence + v));
         break;
+      case "elite_health":
+        if (enemy.isElite || enemy.boss) hpMult *= 1 + v;
+        break;
+      case "enemy_shield":
+        shield += v;
+        break;
       default:
         break;
     }
@@ -346,6 +367,10 @@ export function applyActiveMapStatsToEnemy(
         Math.max(1, Math.round(enemy.currentHealth * ratio)),
       );
     }
+  }
+  if (shield > 0) {
+    enemy.maxShield += Math.round(enemy.maxHealth * shield);
+    enemy.shield = enemy.maxShield;
   }
   enemy.recalcDerivedStats();
 }

@@ -91,17 +91,7 @@ export class SlamSystem {
     slam.faction = faction;
     slam.ownerId = ownerId;
     slam.remainingRange = range;
-    // halfWidth/halfHeight scale with skill level (+10% per level from L3+)
-    const hw =
-      typeof SLAM_DEF.halfWidth === "function"
-        ? SLAM_DEF.halfWidth(skillLevel)
-        : SLAM_DEF.halfWidth;
-    const hh =
-      typeof SLAM_DEF.halfHeight === "function"
-        ? SLAM_DEF.halfHeight(skillLevel)
-        : SLAM_DEF.halfHeight;
-    slam.halfWidth = hw;
-    slam.halfHeight = hh;
+    slam.size = cardRadiusMult;
     slam.damage = computeSkillDamage(
       "slam",
       casterAttack,

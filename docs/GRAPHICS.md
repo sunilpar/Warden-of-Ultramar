@@ -1,5 +1,7 @@
 # Graphics: an inked, animated look
 
+> History: this was the plan for the Phaser client, which was removed on 2 January 2027. The game is drawn by Three.js now, see [THREE_CLIENT.md](THREE_CLIENT.md). The notes on style still hold.
+
 How to give the game a Borderlands-like look, whether Phaser can do it, and in what order to build it.
 
 ## The answer

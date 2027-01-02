@@ -98,9 +98,10 @@ export class ClawSystem {
         if (id === ownerId || !player.isTarget) return;
         if (this.inCone(x, y, angle, halfAngle, range, player.x, player.y, Math.max(player.hitboxW, player.hitboxH))) {
           const c2 = applyCrit(damage, critRate, critDamage);
-          player.takeDamage(c2.damage, "claw", undefined, c2.isCrit);
-          if (bleed) {
-            player.applyBleed(Math.round(c2.damage * 0.1), CLAW_DEF.bleedDuration(skillLevel), undefined, c2.isCrit);
+          // The wound is as deep as what got past the armour
+          const dealt = player.takeDamage(c2.damage, "claw", undefined, c2.isCrit);
+          if (bleed && dealt > 0) {
+            player.applyBleed(Math.round(dealt * 0.1), CLAW_DEF.bleedDuration(skillLevel), undefined, c2.isCrit);
           }
         }
       });
